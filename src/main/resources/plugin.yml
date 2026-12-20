@@ -1,0 +1,15 @@
+name: SkillsPlugin
+main: dev.skills.SkillsPlugin
+version: ${project.version}
+api-version: '26.1'
+description: Меню навыков - Фермер, Шахтёр, Лучник, Алхимик, Зачарователь, Рыбак
+commands:
+  skills:
+    description: Открыть меню навыков
+    aliases: [navyki, skill]
+    usage: /skills
+permissions:
+  skills.use:
+    default: true
+  skills.admin:
+    default: op
