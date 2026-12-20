@@ -17,7 +17,6 @@ public class SkillsPlugin extends JavaPlugin {
 
     private final Map<UUID, PlayerSkills> data = new HashMap<>();
     private File dataFile;
-    private int maxLevel;
     private int xpBase;
     private int xpStep;
 
@@ -28,7 +27,7 @@ public class SkillsPlugin extends JavaPlugin {
         dataFile = new File(getDataFolder(), "data.yml");
         loadData();
 
-        getServer().getPluginManager().registerEvents(new SkillsMenu(this), this);
+        getServer().getPluginManager().registerEvents(new Menus(this), this);
         getServer().getPluginManager().registerEvents(new SkillListener(this), this);
 
         // автосохранение раз в 5 минут
@@ -41,13 +40,13 @@ public class SkillsPlugin extends JavaPlugin {
     }
 
     private void loadSettings() {
-        maxLevel = getConfig().getInt("max-level", 50);
-        xpBase = getConfig().getInt("xp-base", 100);
-        xpStep = getConfig().getInt("xp-step", 60);
+        xpBase = getConfig().getInt("xp.base", 200);
+        xpStep = getConfig().getInt("xp.step", 400);
     }
 
-    public int getMaxLevel() { return maxLevel; }
+    public int getMaxLevel() { return SkillPath.MAX; }
 
+    /** Опыта до следующего уровня. */
     public int xpForNext(int level) {
         return xpBase + level * xpStep;
     }
@@ -56,40 +55,61 @@ public class SkillsPlugin extends JavaPlugin {
         return data.computeIfAbsent(id, k -> new PlayerSkills());
     }
 
+    /** Текущее значение способности (0 если закрыта). */
+    public double abilityValue(Player p, SkillType t, int abilityIndex) {
+        Ability a = t.getAbilities().get(abilityIndex);
+        int lvl = a.levelFor(get(p.getUniqueId()).getLevel(t));
+        return lvl <= 0 ? 0 : a.value(lvl);
+    }
+
+    /** Значение главной (первой) способности навыка. */
     public double bonus(Player p, SkillType t) {
-        return t.bonusPercent(get(p.getUniqueId()).getLevel(t));
+        return abilityValue(p, t, 0);
     }
 
-    /** true с шансом, равным бонусу навыка игрока. */
+    /** true с шансом (в %), равным главной способности навыка. */
     public boolean roll(Player p, SkillType t) {
-        double b = bonus(p, t);
-        return b > 0 && Math.random() * 100.0 < b;
+        return chance(bonus(p, t));
     }
 
-    public void addXp(Player p, SkillType t, int amount) {
+    public static boolean chance(double percent) {
+        return percent > 0 && Math.random() * 100.0 < percent;
+    }
+
+    public void addXp(Player p, SkillType t, double amount) {
         if (amount <= 0) return;
         PlayerSkills ps = get(p.getUniqueId());
         int lvl = ps.getLevel(t);
-        if (lvl >= maxLevel) return;
-        int xp = ps.getXp(t) + amount;
+        int max = getMaxLevel();
+        if (lvl >= max) return;
+        double xp = ps.getXp(t) + amount;
         boolean up = false;
-        while (lvl < maxLevel && xp >= xpForNext(lvl)) {
+        while (lvl < max && xp >= xpForNext(lvl)) {
             xp -= xpForNext(lvl);
             lvl++;
             up = true;
         }
-        if (lvl >= maxLevel) xp = 0;
+        if (lvl >= max) xp = 0;
         ps.setLevel(t, lvl);
         ps.setXp(t, xp);
 
         if (up) {
-            p.sendMessage("§6§l[Навыки] §fНавык " + t.getColor() + t.getDisplayName() + " §fповышен до §e" + lvl + " §fуровня!");
+            p.sendMessage("§6§l[Навыки] §fНавык §6" + t.getDisplayName() + " §fповышен до §b"
+                    + Menus.roman(lvl) + " §fуровня!");
+            for (Ability a : t.getAbilities()) {
+                for (int k = 1; k <= a.maxLevel(); k++) {
+                    if (a.unlockAt(k) == lvl) {
+                        p.sendMessage("§7  » §6" + a.name() + " §a"
+                                + (k == 1 ? "разблокирована" : "улучшена до " + Menus.roman(k)));
+                    }
+                }
+            }
             if (getConfig().getBoolean("level-up-sound", true)) {
                 p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 1f);
             }
         }
-        String bar = t.getColor() + t.getDisplayName() + " §7+" + amount + " §8(§f" + xp + "§8/§f"
-                + (lvl >= maxLevel ? "MAX" : String.valueOf(xpForNext(lvl))) + "§8)";
+        String bar = "§6" + t.getDisplayName() + " §7+" + XpTable.fmt(amount) + " §8(§f"
+                + XpTable.fmt(xp) + "§8/§f" + (lvl >= max ? "MAX" : String.valueOf(xpForNext(lvl))) + "§8)";
         p.sendActionBar(LegacyComponentSerializer.legacySection().deserialize(bar));
     }
 
@@ -102,8 +122,8 @@ public class SkillsPlugin extends JavaPlugin {
             try { id = UUID.fromString(key); } catch (IllegalArgumentException e) { continue; }
             PlayerSkills ps = new PlayerSkills();
             for (SkillType t : SkillType.values()) {
-                ps.setLevel(t, y.getInt(key + "." + t.name() + ".level", 0));
-                ps.setXp(t, y.getInt(key + "." + t.name() + ".xp", 0));
+                ps.setLevel(t, Math.min(SkillPath.MAX, y.getInt(key + "." + t.name() + ".level", 0)));
+                ps.setXp(t, y.getDouble(key + "." + t.name() + ".xp", 0));
             }
             data.put(id, ps);
         }
@@ -132,7 +152,7 @@ public class SkillsPlugin extends JavaPlugin {
                 sender.sendMessage("Только для игроков.");
                 return true;
             }
-            SkillsMenu.open(this, p);
+            Menus.openMain(this, p);
             return true;
         }
         if (!sender.hasPermission("skills.admin")) {
@@ -153,14 +173,14 @@ public class SkillsPlugin extends JavaPlugin {
                 sender.sendMessage("§cИгрок или навык не найден.");
                 return true;
             }
-            int n;
-            try { n = Integer.parseInt(args[3]); } catch (NumberFormatException e) {
+            double n;
+            try { n = Double.parseDouble(args[3]); } catch (NumberFormatException e) {
                 sender.sendMessage("§cЧисло неверное.");
                 return true;
             }
             if (args[0].equalsIgnoreCase("set")) {
                 PlayerSkills ps = get(target.getUniqueId());
-                ps.setLevel(t, Math.max(0, Math.min(maxLevel, n)));
+                ps.setLevel(t, (int) Math.max(0, Math.min(getMaxLevel(), n)));
                 ps.setXp(t, 0);
             } else {
                 addXp(target, t, n);

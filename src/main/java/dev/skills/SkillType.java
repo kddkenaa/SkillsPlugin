@@ -2,41 +2,75 @@ package dev.skills;
 
 import org.bukkit.Material;
 
+import java.util.List;
+
 public enum SkillType {
-    FARMER("Фермер", Material.DIAMOND_HOE, 20, "§a", 1.0, 50.0, "Шанс двойного урожая"),
-    MINER("Шахтёр", Material.IRON_PICKAXE, 21, "§b", 0.8, 40.0, "Шанс двойной добычи руды"),
-    ARCHER("Лучник", Material.BOW, 22, "§c", 1.5, 75.0, "Доп. урон от стрел"),
-    ALCHEMIST("Алхимик", Material.POTION, 23, "§d", 0.6, 30.0, "Шанс получить лишнее зелье"),
-    ENCHANTER("Зачарователь", Material.ENCHANTING_TABLE, 24, "§5", 1.0, 50.0, "Шанс вернуть уровни при зачаровании"),
-    FISHER("Рыбак", Material.FISHING_ROD, 31, "§9", 1.0, 50.0, "Шанс двойного улова");
+    FARMER("Фермер", Material.DIAMOND_HOE, 20, "❀",
+            "Собирайте урожай, что бы прокачивать навык",
+            List.of(new Ability("Щедрый урожай", 2, 5, 5, 3, 3,
+                    "{v}% 2х Урожай", "Шанс {v}% удвоить выпадаемый урожай"))),
+
+    MINER("Шахтёр", Material.IRON_PICKAXE, 21, "⛏",
+            "Добывайте ископаемые, что бы прокачивать навык",
+            List.of(
+                    new Ability("Удачливый шахтер", 2, 5, 5, 3, 3,
+                            "{v}% 2х Добыча", "Шанс {v}% удвоить выпадаемые ресурсы с руд"),
+                    new Ability("Опытный шахтер", 3, 5, 5, 10, 10,
+                            "+{v}% ОПЫТ", "+{v}% опыта за добычу"),
+                    new Ability("Дробитель шахт", 4, 5, 5, 3, 3,
+                            "+{v}% Урон от кирки", "+{v}% урона при ударе киркой"),
+                    new Ability("Терминатор", 5, 5, 5, 1, 1,
+                            "+{v} Стойкость", "+{v} к уровню прочности кирки"),
+                    new Ability("Закалённая броня", 6, 5, 5, 3, 3,
+                            "{v}% Нет потери прочности", "Шанс {v}% не повредить броню при уроне"))),
+
+    ARCHER("Лучник", Material.BOW, 22, "➶",
+            "Попадайте стрелами по целям, что бы прокачивать навык",
+            List.of(new Ability("Меткий стрелок", 2, 5, 5, 3, 3,
+                    "+{v}% Урон стрел", "+{v}% урона от стрел"))),
+
+    ALCHEMIST("Алхимик", Material.POTION, 23, "⚗",
+            "Варите зелья, что бы прокачивать навык",
+            List.of(new Ability("Щедрый алхимик", 2, 5, 5, 3, 3,
+                    "{v}% Доп. зелье", "Шанс {v}% получить лишнее зелье при варке"))),
+
+    ENCHANTER("Зачарователь", Material.ENCHANTING_TABLE, 24, "✦",
+            "Зачаровывайте предметы, что бы прокачивать навык",
+            List.of(new Ability("Экономный чародей", 2, 5, 5, 3, 3,
+                    "{v}% Возврат уровней", "Шанс {v}% вернуть уровни опыта при зачаровании"))),
+
+    FISHER("Рыбак", Material.FISHING_ROD, 31, "⚓",
+            "Ловите рыбу, что бы прокачивать навык",
+            List.of(new Ability("Удачливый рыбак", 2, 5, 5, 3, 3,
+                    "{v}% 2х Улов", "Шанс {v}% удвоить улов")));
 
     private final String displayName;
     private final Material icon;
     private final int slot;
-    private final String color;
-    private final double perLevel;
-    private final double cap;
-    private final String bonusName;
+    private final String symbol;
+    private final String description;
+    private final List<Ability> abilities;
 
-    SkillType(String displayName, Material icon, int slot, String color, double perLevel, double cap, String bonusName) {
+    SkillType(String displayName, Material icon, int slot, String symbol,
+              String description, List<Ability> abilities) {
         this.displayName = displayName;
         this.icon = icon;
         this.slot = slot;
-        this.color = color;
-        this.perLevel = perLevel;
-        this.cap = cap;
-        this.bonusName = bonusName;
+        this.symbol = symbol;
+        this.description = description;
+        this.abilities = abilities;
     }
 
     public String getDisplayName() { return displayName; }
     public Material getIcon() { return icon; }
     public int getSlot() { return slot; }
-    public String getColor() { return color; }
-    public String getBonusName() { return bonusName; }
+    public String getSymbol() { return symbol; }
+    public String getDescription() { return description; }
+    public List<Ability> getAbilities() { return abilities; }
 
-    /** Бонус в процентах для данного уровня. */
-    public double bonusPercent(int level) {
-        return Math.min(cap, level * perLevel);
+    /** Заголовок вида [⛏] Шахтёр в цветах меню. */
+    public String title() {
+        return "§c[" + symbol + "] §6" + displayName;
     }
 
     public static SkillType bySlot(int slot) {
