@@ -256,9 +256,9 @@ public final class XpTable {
         l.add(new Source(Material.PUFFERFISH, null, show(SkillType.FISHER, 15)));
         l.add(new Source(Material.TROPICAL_FISH, null, show(SkillType.FISHER, 15)));
         l.add(new Source(Material.NAME_TAG, null, show(SkillType.FISHER, 40)));
-        l.add(new Source(Material.ENCHANTED_BOOK, "§6Редкая находка: Прочность III",
+        l.add(new Source(Material.ENCHANTED_BOOK, "§6Редкая находка: книга, ракеты, панцири, пузырьки",
                 fmt(FISH_RARE) + " §8(редкий дроп)"));
-        l.add(new Source(Material.ENCHANTED_BOOK, "§5Эпическая находка: Починка",
+        l.add(new Source(Material.ENCHANTED_BOOK, "§5Эпическая находка: Починка, тотем, трезубец, шаблон",
                 fmt(FISH_EPIC) + " §8(эпический дроп)"));
         return l;
     }

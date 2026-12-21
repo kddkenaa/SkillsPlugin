@@ -14,3 +14,6 @@ xp:
     fisher: 3
 # Звук при повышении уровня
 level-up-sound: true
+# Рыбалка: на каком улове особая находка гарантирована
+fishing:
+  guarantee-every: 64

@@ -466,35 +466,123 @@ public class SkillListener implements Listener {
             return;
         }
 
+        if (e.getState() == PlayerFishEvent.State.BITE) {
+            if (isSmallWater(e.getHook())) {
+                e.setCancelled(true);
+                p.sendActionBar(net.kyori.adventure.text.Component.text(
+                        "Здесь не клюёт: водоём слишком маленький"));
+            }
+            return;
+        }
+
         if (e.getState() != PlayerFishEvent.State.CAUGHT_FISH) return;
         if (!(e.getCaught() instanceof Item item)) return;
         ItemStack stack = item.getItemStack();
+
+        if (isSmallWater(e.getHook())) {
+            e.setCancelled(true);
+            e.getHook().remove();
+            return;
+        }
 
         plugin.gainXp(p, SkillType.FISHER, XpTable.fishXp(stack.getType()));
         if (plugin.roll(p, SkillType.FISHER)) {
             p.getWorld().dropItem(p.getLocation(), stack.clone());
         }
-        // редкий и эпический дроп
-        double r = Math.random() * 100.0;
+        // редкий и эпический дроп + гарант
         double luck = 1.0 + val(p, SkillType.FISHER, FI_LUCK) / 100.0;
         double epic = XpTable.EPIC_CHANCE * luck;
         double rare = XpTable.RARE_CHANCE * luck;
-        if (r < epic) {
-            findReward(p, Enchantment.MENDING, 1, "§5эпическую находку§f: книгу «Починка»", XpTable.FISH_EPIC);
-        } else if (r < epic + rare) {
-            findReward(p, Enchantment.UNBREAKING, 3, "§6редкую находку§f: книгу «Прочность III»", XpTable.FISH_RARE);
+        double r = Math.random() * 100.0;
+        PlayerSkills ps = plugin.get(p.getUniqueId());
+        int pity = Math.max(1, plugin.getConfig().getInt("fishing.guarantee-every", 64));
+
+        boolean isEpic = r < epic;
+        boolean found = isEpic || r < epic + rare;
+        if (!found && ps.getFishDry() + 1 >= pity) {
+            found = true;
+            isEpic = Math.random() < 0.2;
         }
+        if (!found) {
+            ps.setFishDry(ps.getFishDry() + 1);
+            return;
+        }
+        ps.setFishDry(0);
+        if (isEpic) reward(p, epicReward(), "§5Эпическая находка", XpTable.FISH_EPIC);
+        else reward(p, rareReward(), "§6Редкая находка", XpTable.FISH_RARE);
     }
 
-    private void findReward(Player p, Enchantment enchant, int level, String text, double xp) {
+    private static int random(int bound) {
+        return (int) (Math.random() * bound);
+    }
+
+    private static ItemStack rareReward() {
+        return switch (random(4)) {
+            case 0 -> switch (random(4)) {
+                case 0 -> book(Enchantment.EFFICIENCY, 5);
+                case 1 -> book(Enchantment.FORTUNE, 3);
+                case 2 -> book(Enchantment.LOOTING, 3);
+                default -> book(Enchantment.UNBREAKING, 3);
+            };
+            case 1 -> new ItemStack(Material.FIREWORK_ROCKET, 32);
+            case 2 -> new ItemStack(Material.SHULKER_SHELL, 2);
+            default -> new ItemStack(Material.EXPERIENCE_BOTTLE, 16 + random(17));
+        };
+    }
+
+    private static ItemStack epicReward() {
+        return switch (random(4)) {
+            case 0 -> book(Enchantment.MENDING, 1);
+            case 1 -> new ItemStack(Material.TOTEM_OF_UNDYING);
+            case 2 -> new ItemStack(Material.TRIDENT);
+            default -> new ItemStack(Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+        };
+    }
+
+    private static ItemStack book(Enchantment enchant, int level) {
         ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
         EnchantmentStorageMeta meta = (EnchantmentStorageMeta) book.getItemMeta();
         meta.addStoredEnchant(enchant, level, true);
         book.setItemMeta(meta);
-        give(p, book);
-        p.sendMessage("§6[Рыбак] §fВы выловили " + text + "!");
+        return book;
+    }
+
+    private void reward(Player p, ItemStack it, String title, double xp) {
+        give(p, it);
+        p.sendMessage(net.kyori.adventure.text.Component.text()
+                .append(net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection()
+                        .deserialize("§6[Рыбак] " + title + "§f: "))
+                .append(it.displayName())
+                .append(net.kyori.adventure.text.Component.text(" x" + it.getAmount()))
+                .build());
         p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.4f);
         plugin.addXp(p, SkillType.FISHER, xp);
+    }
+
+    // ---------- защита от авторыбалки: в маленькой воде не клюёт ----------
+    private static boolean isWater(Block b) {
+        return switch (b.getType()) {
+            case WATER, SEAGRASS, TALL_SEAGRASS, KELP, KELP_PLANT -> true;
+            default -> false;
+        };
+    }
+
+    /** true, если вокруг поплавка нет ни одного квадрата воды 4x4 (лужа 1x1, 3x3, узкий канал). */
+    private static boolean isSmallWater(FishHook hook) {
+        Block c = hook.getLocation().getBlock();
+        if (!isWater(c)) c = c.getRelative(0, -1, 0);
+        for (int ox = -3; ox <= 0; ox++) {
+            for (int oz = -3; oz <= 0; oz++) {
+                boolean full = true;
+                for (int x = 0; x < 4 && full; x++) {
+                    for (int z = 0; z < 4 && full; z++) {
+                        full = isWater(c.getRelative(ox + x, 0, oz + z));
+                    }
+                }
+                if (full) return false;
+            }
+        }
+        return true;
     }
 
     // ---------- СПЕЛЛЫ: Shift + F с предметом навыка ----------

@@ -172,6 +172,7 @@ public class SkillsPlugin extends JavaPlugin {
                 ps.setLevel(t, Math.min(SkillPath.MAX, y.getInt(key + "." + t.name() + ".level", 0)));
                 ps.setXp(t, y.getDouble(key + "." + t.name() + ".xp", 0));
             }
+            ps.setFishDry(y.getInt(key + ".fishDry", 0));
             data.put(id, ps);
         }
     }
@@ -183,6 +184,9 @@ public class SkillsPlugin extends JavaPlugin {
                 y.set(e.getKey() + "." + t.name() + ".level", e.getValue().getLevel(t));
                 y.set(e.getKey() + "." + t.name() + ".xp", e.getValue().getXp(t));
             }
+        }
+        for (Map.Entry<UUID, PlayerSkills> e : new HashMap<>(data).entrySet()) {
+            y.set(e.getKey() + ".fishDry", e.getValue().getFishDry());
         }
         try {
             getDataFolder().mkdirs();
@@ -244,6 +248,7 @@ public class SkillsPlugin extends JavaPlugin {
                 ps.setLevel(t, 0);
                 ps.setXp(t, 0);
             }
+            if (only == null || only == SkillType.FISHER) ps.setFishDry(0);
             Spells.reset(target.getUniqueId(), only);
             saveData();
             String what = only == null ? "все навыки" : "навык " + only.getDisplayName();
