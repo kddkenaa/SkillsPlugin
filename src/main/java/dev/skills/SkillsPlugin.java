@@ -2,6 +2,7 @@ package dev.skills;
 
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Sound;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
@@ -220,6 +221,36 @@ public class SkillsPlugin extends JavaPlugin {
             sender.sendMessage("§aПерезагружено.");
             return true;
         }
+        // /skills reset <игрок> [навык]
+        if (args[0].equalsIgnoreCase("reset")) {
+            if (args.length != 2 && args.length != 3) {
+                sender.sendMessage("§e/skills reset <игрок> [навык]");
+                return true;
+            }
+            Player online = Bukkit.getPlayerExact(args[1]);
+            OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
+            if (target == null) {
+                sender.sendMessage("§cИгрок не найден.");
+                return true;
+            }
+            SkillType only = args.length == 3 ? SkillType.byName(args[2]) : null;
+            if (args.length == 3 && only == null) {
+                sender.sendMessage("§cНавык не найден.");
+                return true;
+            }
+            PlayerSkills ps = get(target.getUniqueId());
+            for (SkillType t : SkillType.values()) {
+                if (only != null && t != only) continue;
+                ps.setLevel(t, 0);
+                ps.setXp(t, 0);
+            }
+            Spells.reset(target.getUniqueId(), only);
+            saveData();
+            String what = only == null ? "все навыки" : "навык " + only.getDisplayName();
+            sender.sendMessage("§aСброшено: " + what + " у " + args[1] + ".");
+            if (online != null && online != sender) online.sendMessage("§c[Навыки] Администратор сбросил вам " + what + ".");
+            return true;
+        }
         // /skills set|addxp <игрок> <навык> <число>
         if (args.length == 4 && (args[0].equalsIgnoreCase("set") || args[0].equalsIgnoreCase("addxp"))) {
             Player target = Bukkit.getPlayerExact(args[1]);
@@ -243,7 +274,7 @@ public class SkillsPlugin extends JavaPlugin {
             sender.sendMessage("§aГотово.");
             return true;
         }
-        sender.sendMessage("§e/skills §7| §e/skills set <игрок> <навык> <ур> §7| §e/skills addxp <игрок> <навык> <xp> §7| §e/skills reload");
+        sender.sendMessage("§e/skills §7| §e/skills set <игрок> <навык> <ур> §7| §e/skills addxp <игрок> <навык> <xp> §7| §e/skills reset <игрок> [навык] §7| §e/skills reload");
         return true;
     }
 
@@ -258,7 +289,7 @@ public class SkillsPlugin extends JavaPlugin {
             if (args.length == 1) out.add("cast");
             return out;
         }
-        if (args.length == 1) out.addAll(List.of("set", "addxp", "reload", "cast"));
+        if (args.length == 1) out.addAll(List.of("set", "addxp", "reset", "reload", "cast"));
         else if (args.length == 2) Bukkit.getOnlinePlayers().forEach(pl -> out.add(pl.getName()));
         else if (args.length == 3 && !args[0].equalsIgnoreCase("cast")) for (SkillType t : SkillType.values()) out.add(t.name().toLowerCase());
         return out;

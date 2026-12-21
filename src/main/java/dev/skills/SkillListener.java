@@ -57,18 +57,19 @@ public class SkillListener implements Listener {
     private final Map<String, UUID> brewers = new HashMap<>();
 
     // Индексы пассивок в SkillType (порядок в списке abilities). 0 - главная, 1 - "+% опыта" у всех.
-    private static final int M_CRUSHER = 2, M_TERMINATOR = 3, M_ARMOR = 4;
+    private static final int M_CRUSHER = 2, M_TERMINATOR = 3, M_VEIN = 4;
     private static final int F_FOOD = 2, F_SEEDS = 3, F_FARMLAND = 4;
     private static final int A_FREE = 2, A_SNIPER = 3, A_HEAL = 4;
     private static final int AL_LONG = 2, AL_ABSORB = 3, AL_FIRE = 4;
     private static final int E_EXP = 2, E_EXTRA = 3, E_MAGIC = 4;
-    private static final int FI_FAST = 2, FI_DIET = 3, FI_GIFT = 4;
+    private static final int FI_FAST = 2, FI_DIET = 3, FI_LUCK = 4;
 
     private static final Set<String> NO_EXTRA_ENCHANTS = Set.of("mending", "soul_speed", "swift_sneak",
             "wind_burst", "frost_walker", "binding_curse", "vanishing_curse");
 
-    private static final Material[] GIFTS = {Material.PRISMARINE_SHARD, Material.PRISMARINE_CRYSTALS,
-            Material.INK_SAC, Material.GLOW_INK_SAC, Material.NAUTILUS_SHELL};
+    /** Игроки, у которых прямо сейчас ломается жила (чтобы она не запускала саму себя). */
+    private final Set<UUID> veinMining = new HashSet<>();
+    private static final int VEIN_LIMIT = 32;
 
     public SkillListener(SkillsPlugin plugin) {
         this.plugin = plugin;
@@ -147,6 +148,10 @@ public class SkillListener implements Listener {
             plugin.gainXp(p, SkillType.MINER, mineXp);
             boolean silk = tool.containsEnchantment(Enchantment.SILK_TOUCH);
             if (isOre(m) && !silk && plugin.roll(p, SkillType.MINER)) dropAgain(b, tool, p);
+            if (isOre(m) && !veinMining.contains(p.getUniqueId())
+                    && SkillsPlugin.chance(val(p, SkillType.MINER, M_VEIN))) {
+                Bukkit.getScheduler().runTask(plugin, () -> breakVein(p, b, m));
+            }
         }
     }
 
@@ -184,6 +189,49 @@ public class SkillListener implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (b.getType() == Material.AIR) b.setBlockData(age);
         });
+    }
+
+    private static String oreType(Material m) {
+        return m.name().replace("DEEPSLATE_", "");
+    }
+
+    /** Ломает все соприкасающиеся блоки той же руды (обычная и глубинная считаются одной). */
+    private void breakVein(Player p, Block start, Material ore) {
+        if (!p.isOnline()) return;
+        String type = oreType(ore);
+        Set<Block> seen = new HashSet<>();
+        List<Block> vein = new ArrayList<>();
+        Deque<Block> queue = new ArrayDeque<>();
+        seen.add(start);
+        queue.add(start);
+        while (!queue.isEmpty() && vein.size() < VEIN_LIMIT) {
+            Block c = queue.poll();
+            for (int x = -1; x <= 1; x++) {
+                for (int y = -1; y <= 1; y++) {
+                    for (int z = -1; z <= 1; z++) {
+                        Block n = c.getRelative(x, y, z);
+                        if (!seen.add(n) || !isOre(n.getType()) || !oreType(n.getType()).equals(type)
+                                || placed.contains(key(n.getLocation()))) continue;
+                        queue.add(n);
+                        if (vein.size() < VEIN_LIMIT) vein.add(n);
+                    }
+                }
+            }
+        }
+        if (vein.isEmpty()) return;
+
+        veinMining.add(p.getUniqueId());
+        try {
+            for (Block n : vein) {
+                if (!isPickaxe(p.getInventory().getItemInMainHand())) break; // кирка сломалась
+                // как обычная добыча: дроп, прочность, опыт и защита регионов
+                p.breakBlock(n);
+            }
+        } finally {
+            veinMining.remove(p.getUniqueId());
+        }
+        p.playSound(p.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1f);
+        p.sendMessage("§6[Шахтёр] §fСработал §dЖильный удар§f!");
     }
 
     private static Material seedFor(Material crop) {
@@ -285,9 +333,6 @@ public class SkillListener implements Listener {
                 double cancel = 1.0 - (u + 1.0) / (u + 1.0 + extra);
                 if (Math.random() < cancel) e.setCancelled(true);
             }
-        } else if (n.endsWith("_HELMET") || n.endsWith("_CHESTPLATE")
-                || n.endsWith("_LEGGINGS") || n.endsWith("_BOOTS")) {
-            if (SkillsPlugin.chance(val(p, SkillType.MINER, M_ARMOR))) e.setCancelled(true);
         }
     }
 
@@ -426,18 +471,15 @@ public class SkillListener implements Listener {
         if (plugin.roll(p, SkillType.FISHER)) {
             p.getWorld().dropItem(p.getLocation(), stack.clone());
         }
-        if (SkillsPlugin.chance(val(p, SkillType.FISHER, FI_GIFT))) {
-            Material g = GIFTS[(int) (Math.random() * GIFTS.length)];
-            give(p, new ItemStack(g, 1 + (int) (Math.random() * 2)));
-            p.sendMessage("§6[Рыбак] §fВы нашли дар глубин!");
-        }
-
         // редкий и эпический дроп
         double r = Math.random() * 100.0;
-        if (r < XpTable.EPIC_CHANCE) {
+        double luck = 1.0 + val(p, SkillType.FISHER, FI_LUCK) / 100.0;
+        double epic = XpTable.EPIC_CHANCE * luck;
+        double rare = XpTable.RARE_CHANCE * luck;
+        if (r < epic) {
             findReward(p, Material.PURPLE_DYE, "§5Эпическая находка", "§7Эпический улов", XpTable.FISH_EPIC,
                     "§5эпическую находку");
-        } else if (r < XpTable.EPIC_CHANCE + XpTable.RARE_CHANCE) {
+        } else if (r < epic + rare) {
             findReward(p, Material.ORANGE_DYE, "§6Редкая находка", "§7Редкий улов", XpTable.FISH_RARE,
                     "§6редкую находку");
         }

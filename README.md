@@ -13,6 +13,7 @@
 - `/skills` - меню (алиасы: /navyki, /skill)
 - `/skills set <игрок> <навык> <уровень>` - skills.admin
 - `/skills addxp <игрок> <навык> <опыт>` - skills.admin
+- `/skills reset <игрок> [навык]` - обнулить уровни и опыт (skills.admin)
 - `/skills reload`
 
 ## Бонусы

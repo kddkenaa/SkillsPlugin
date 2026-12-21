@@ -1,6 +1,10 @@
 package dev.skills;
 
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.AbstractArrow;
@@ -73,7 +77,7 @@ public final class Spells {
             return false;
         }
         boolean ok = switch (t) {
-            case MINER -> miner(p);
+            case MINER -> miner(plugin, p);
             case FARMER -> farmer(plugin, p);
             case ARCHER -> archer(plugin, p);
             case ALCHEMIST -> alchemist(p);
@@ -87,11 +91,30 @@ public final class Spells {
         return true;
     }
 
-    private static boolean miner(Player p) {
-        p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 20, 2));
+    private static boolean miner(SkillsPlugin plugin, Player p) {
+        p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 20, 4));
         p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 20 * 20, 0));
+        // одной «Спешки» почти не заметно, поэтому ещё повышаем саму скорость ломания (x2)
+        AttributeInstance speed = p.getAttribute(Attribute.BLOCK_BREAK_SPEED);
+        if (speed != null) {
+            AttributeModifier boost = new AttributeModifier(new NamespacedKey(plugin, "miner_rush"),
+                    1.0, AttributeModifier.Operation.ADD_SCALAR);
+            speed.removeModifier(boost);
+            speed.addTransientModifier(boost);
+            org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> speed.removeModifier(boost), 20L * 20);
+        }
         p.playSound(p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, 1.4f);
         return true;
+    }
+
+    /** Сброс перезарядок и активных эффектов (для /skills reset). */
+    public static void reset(UUID id, SkillType t) {
+        Map<SkillType, Long> m = COOLDOWNS.get(id);
+        if (m != null) {
+            if (t == null) m.clear();
+            else m.remove(t);
+        }
+        if (t == null || t == SkillType.FARMER) REPLANT.remove(id);
     }
 
     private static boolean farmer(SkillsPlugin plugin, Player p) {
