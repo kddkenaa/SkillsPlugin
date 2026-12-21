@@ -1,53 +1,260 @@
 package dev.skills;
 
 import org.bukkit.Material;
-import org.bukkit.Tag;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.potion.PotionType;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
-/** Сколько опыта даёт каждое действие + списки для меню "Источники опыта". */
+/** Сколько опыта даёт каждое действие + списки для меню "XP источники". */
 public final class XpTable {
 
-    public record Source(Material icon, String label, String xpText) {}
+    /** color - необязательный цвет (для зелий в меню). */
+    public record Source(Material icon, String label, String xpText, Integer color) {
+        public Source(Material icon, String label, String xpText) { this(icon, label, xpText, null); }
+    }
 
-    public static final double ARCHER_BASE = 2;
-    public static final double ALCHEMIST_PER_POTION = 8;
-    public static final double ENCHANTER_PER_COST = 3;
-    public static final double FISH = 10;
-    public static final double FISH_OTHER = 20;
+    // ---------------- ШАХТЁР: блоки в том порядке, как на скриншотах ----------------
+    private static final String[][] MINER_LIST = {
+            // страница 1
+            {"NETHERRACK", "0.5"}, {"ANDESITE", "1"}, {"DIORITE", "1"}, {"SANDSTONE", "1"},
+            {"COBBLESTONE", "1"}, {"STONE", "1.25"}, {"GRANITE", "1"},
+            {"ICE", "1.5"}, {"BLACKSTONE", "1.5"}, {"DEEPSLATE", "2"}, {"COBBLED_DEEPSLATE", "2"},
+            {"LIGHT_GRAY_TERRACOTTA", "2.5"}, {"BROWN_TERRACOTTA", "2.5"}, {"TERRACOTTA", "2.5"},
+            {"RED_TERRACOTTA", "2.5"}, {"TUFF", "2"}, {"WHITE_TERRACOTTA", "2.5"}, {"END_STONE", "3"},
+            {"YELLOW_TERRACOTTA", "2.5"}, {"ORANGE_TERRACOTTA", "2.5"}, {"MAGMA_BLOCK", "4"},
+            {"CALCITE", "2.5"}, {"PACKED_ICE", "3"}, {"SMOOTH_BASALT", "3"}, {"COAL_ORE", "10"},
+            {"DEEPSLATE_COAL_ORE", "12"}, {"BLUE_ICE", "5"}, {"NETHER_QUARTZ_ORE", "15"},
+            // страница 2
+            {"IRON_ORE", "20"}, {"DEEPSLATE_IRON_ORE", "25"}, {"RAW_IRON_BLOCK", "30"}, {"COPPER_ORE", "10"},
+            {"AMETHYST_BLOCK", "15"}, {"DEEPSLATE_COPPER_ORE", "12"}, {"REDSTONE_ORE", "15"},
+            {"AMETHYST_CLUSTER", "8"}, {"DEEPSLATE_REDSTONE_ORE", "18"}, {"NETHER_GOLD_ORE", "20"},
+            {"OBSIDIAN", "25"}, {"GOLD_ORE", "30"}, {"DEEPSLATE_GOLD_ORE", "35"}, {"LAPIS_ORE", "20"},
+            {"DEEPSLATE_LAPIS_ORE", "25"}, {"DIAMOND_ORE", "60"}, {"DEEPSLATE_DIAMOND_ORE", "75"},
+            {"EMERALD_ORE", "60"}, {"DEEPSLATE_EMERALD_ORE", "75"}, {"REINFORCED_DEEPSLATE", "100"},
+            {"ANCIENT_DEBRIS", "200"}
+    };
 
-    private static List<Source> minerCache;
+    private static final Map<Material, Double> MINER = new EnumMap<>(Material.class);
+    private static final List<Source> MINER_SOURCES = new ArrayList<>();
 
-    private XpTable() {}
+    static {
+        for (String[] e : MINER_LIST) {
+            Material m = Material.matchMaterial(e[0]);
+            if (m == null) continue;
+            double xp = Double.parseDouble(e[1]);
+            MINER.put(m, xp);
+            MINER_SOURCES.add(new Source(m, null, fmt(xp)));
+        }
+    }
 
+    public static double minerXp(Material m) {
+        return MINER.getOrDefault(m, 0.0);
+    }
+
+    // ---------------- ФЕРМЕР ----------------
+
+    /** Культуры, за которые опыт даётся только когда они выросли. */
+    public static boolean isCrop(Material m) {
+        return switch (m) {
+            case WHEAT, CARROTS, POTATOES, BEETROOTS, NETHER_WART, COCOA -> true;
+            default -> false;
+        };
+    }
+
+    /** Опыт за ломание блока (для ягод - см. harvestXp). */
     public static double farmerXp(Material m) {
         return switch (m) {
-            case WHEAT, CARROTS, POTATOES, BEETROOTS -> 3;
-            case NETHER_WART -> 4;
-            case MELON, PUMPKIN -> 2;
+            case WHEAT, CARROTS, POTATOES, BEETROOTS, COCOA -> 5;
+            case NETHER_WART -> 6;
+            case MELON, PUMPKIN -> 4;
+            case SUGAR_CANE, CACTUS -> 2;
+            case BAMBOO, KELP, KELP_PLANT -> 1;
+            case SEA_PICKLE, BROWN_MUSHROOM, RED_MUSHROOM -> 3;
             default -> 0;
         };
     }
 
-    public static double minerXp(Material m) {
-        if (!m.isBlock()) return 0;
-        String n = m.name();
-        if (n.endsWith("_ORE") || m == Material.ANCIENT_DEBRIS) {
-            if (m == Material.ANCIENT_DEBRIS) return 40;
-            if (n.contains("DIAMOND") || n.contains("EMERALD")) return 12;
-            if (n.contains("GOLD")) return n.contains("NETHER") ? 4 : 6;
-            if (n.contains("LAPIS") || n.contains("IRON")) return 4;
-            if (n.contains("REDSTONE") || n.contains("QUARTZ")) return 3;
-            if (n.contains("COAL") || n.contains("COPPER")) return 2;
-            return 4;
+    /** Опыт за сбор ягод (ПКМ по кусту/лозе). */
+    public static double harvestXp(Material m) {
+        return switch (m) {
+            case SWEET_BERRY_BUSH, CAVE_VINES, CAVE_VINES_PLANT -> 4;
+            default -> 0;
+        };
+    }
+
+    private static List<Source> farmerSources() {
+        List<Source> l = new ArrayList<>();
+        l.add(new Source(Material.SUGAR_CANE, null, "2"));
+        l.add(new Source(Material.SEA_PICKLE, null, "3"));
+        l.add(new Source(Material.KELP, null, "1"));
+        l.add(new Source(Material.WHEAT, null, "5"));
+        l.add(new Source(Material.SWEET_BERRIES, null, "4"));
+        l.add(new Source(Material.POTATO, null, "5"));
+        l.add(new Source(Material.CARROT, null, "5"));
+        l.add(new Source(Material.BEETROOT, null, "5"));
+        l.add(new Source(Material.NETHER_WART, null, "6"));
+        l.add(new Source(Material.MELON, null, "4"));
+        l.add(new Source(Material.PUMPKIN, null, "4"));
+        l.add(new Source(Material.COCOA_BEANS, null, "5"));
+        l.add(new Source(Material.BAMBOO, null, "1"));
+        l.add(new Source(Material.GLOW_BERRIES, null, "4"));
+        l.add(new Source(Material.CACTUS, null, "2"));
+        l.add(new Source(Material.BROWN_MUSHROOM, null, "3"));
+        l.add(new Source(Material.RED_MUSHROOM, null, "3"));
+        return l;
+    }
+
+    // ---------------- ЛУЧНИК: опыт зависит от сложности моба ----------------
+    private static final double PLAYER_HIT_XP = 5;
+
+    private static final Map<String, Double> MOB = Map.ofEntries(
+            Map.entry("bat", 1.0), Map.entry("cod", 1.0), Map.entry("salmon", 1.0),
+            Map.entry("pufferfish", 1.0), Map.entry("tropical_fish", 1.0), Map.entry("tadpole", 1.0),
+            Map.entry("squid", 1.0), Map.entry("glow_squid", 1.0), Map.entry("parrot", 1.0),
+            Map.entry("allay", 1.0),
+            Map.entry("wolf", 3.0), Map.entry("fox", 3.0), Map.entry("panda", 3.0),
+            Map.entry("goat", 3.0), Map.entry("llama", 3.0), Map.entry("trader_llama", 3.0),
+            Map.entry("polar_bear", 4.0),
+            Map.entry("silverfish", 3.0), Map.entry("endermite", 3.0), Map.entry("slime", 4.0),
+            Map.entry("piglin", 5.0), Map.entry("magma_cube", 5.0), Map.entry("zombie", 5.0),
+            Map.entry("skeleton", 5.0), Map.entry("spider", 5.0), Map.entry("cave_spider", 5.0),
+            Map.entry("creeper", 6.0), Map.entry("husk", 6.0), Map.entry("stray", 6.0),
+            Map.entry("drowned", 6.0), Map.entry("zombie_villager", 6.0), Map.entry("zombified_piglin", 6.0),
+            Map.entry("bogged", 7.0), Map.entry("phantom", 8.0), Map.entry("vex", 8.0),
+            Map.entry("pillager", 8.0), Map.entry("witch", 9.0), Map.entry("guardian", 10.0),
+            Map.entry("enderman", 10.0), Map.entry("vindicator", 10.0), Map.entry("hoglin", 10.0),
+            Map.entry("zoglin", 12.0), Map.entry("ghast", 12.0), Map.entry("blaze", 12.0),
+            Map.entry("breeze", 14.0), Map.entry("shulker", 15.0), Map.entry("creaking", 15.0),
+            Map.entry("piglin_brute", 16.0), Map.entry("wither_skeleton", 18.0),
+            Map.entry("evoker", 20.0), Map.entry("iron_golem", 20.0), Map.entry("ravager", 25.0),
+            Map.entry("elder_guardian", 40.0), Map.entry("warden", 120.0),
+            Map.entry("wither", 200.0), Map.entry("ender_dragon", 300.0));
+
+    public static double mobXp(EntityType t) {
+        Double o = MOB.get(t.getKey().getKey());
+        if (o != null) return o;
+        Class<?> c = t.getEntityClass();
+        if (c != null && Enemy.class.isAssignableFrom(c)) return 8;
+        return 2;
+    }
+
+    public static double hitXp(LivingEntity target) {
+        if (target instanceof Player) return PLAYER_HIT_XP;
+        return mobXp(target.getType());
+    }
+
+    private static List<Source> archerSources() {
+        record Row(Material m, double xp) {}
+        List<Row> rows = new ArrayList<>();
+        for (Material m : Material.values()) {
+            String n = m.name();
+            if (n.startsWith("LEGACY_") || !n.endsWith("_SPAWN_EGG")) continue;
+            String id = n.substring(0, n.length() - "_SPAWN_EGG".length()).toLowerCase(Locale.ROOT);
+            EntityType et = Registry.ENTITY_TYPE.get(NamespacedKey.minecraft(id));
+            rows.add(new Row(m, et == null ? 2 : mobXp(et)));
         }
-        float h = m.getHardness();
-        if (h <= 0) return 0;
-        double xp = Math.round(h * 10.0) / 100.0;   // 10% от твёрдости
-        return Math.min(6.0, Math.max(0.05, xp));
+        rows.sort(Comparator.comparingDouble(Row::xp).thenComparing(r -> r.m().name()));
+        List<Source> out = new ArrayList<>();
+        for (Row r : rows) out.add(new Source(r.m(), null, fmt(r.xp())));
+        return out;
+    }
+
+    // ---------------- АЛХИМИК ----------------
+    public static final String[] POTION_NAMES = {
+            "Базовое зелье", "Зелье с эффектом", "Улучшенное зелье (II)",
+            "Длительное зелье", "Взрывное зелье", "Туманное зелье"};
+    public static final double[] POTION_XP = {5, 10, 15, 15, 20, 30};
+    private static final int[] POTION_COLORS = {
+            0x2E4FA0, 0x33EBFF, 0xE8A21E, 0x7FD13F, 0xC9C268, 0x7A3B3B};
+
+    /** Категория сваренного зелья 0..5 (индекс в POTION_*). */
+    public static int potionCategory(ItemStack it) {
+        Material m = it.getType();
+        if (m == Material.SPLASH_POTION) return 4;
+        if (m == Material.LINGERING_POTION) return 5;
+        ItemMeta meta = it.getItemMeta();
+        if (meta instanceof PotionMeta pm) {
+            PotionType bt = pm.getBasePotionType();
+            if (bt != null) {
+                String k = bt.getKey().getKey();
+                if (k.equals("awkward") || k.equals("thick") || k.equals("mundane") || k.equals("water")) return 0;
+                if (k.startsWith("strong_")) return 2;
+                if (k.startsWith("long_")) return 3;
+            }
+        }
+        return 1;
+    }
+
+    private static List<Source> alchemistSources() {
+        List<Source> l = new ArrayList<>();
+        for (int i = 0; i < POTION_NAMES.length; i++) {
+            Material icon = i == 4 ? Material.SPLASH_POTION : i == 5 ? Material.LINGERING_POTION : Material.POTION;
+            l.add(new Source(icon, "§f" + POTION_NAMES[i], fmt(POTION_XP[i]), POTION_COLORS[i]));
+        }
+        return l;
+    }
+
+    // ---------------- ЗАЧАРОВАТЕЛЬ ----------------
+    public static final double ENCHANTER_PER_COST = 3;
+
+    // ---------------- РЫБАК ----------------
+    public static final double FISH_RARE = 2000;
+    public static final double FISH_EPIC = 5000;
+    /** Шанс (в %) редкого / эпического дропа на каждую пойманную добычу. */
+    public static final double RARE_CHANCE = 1.0;
+    public static final double EPIC_CHANCE = 0.25;
+
+    public static double fishXp(Material m) {
+        return switch (m) {
+            case COD -> 10;
+            case SALMON -> 12;
+            case TROPICAL_FISH, PUFFERFISH -> 15;
+            case STICK -> 5;
+            case NAME_TAG -> 40;
+            default -> 8;
+        };
+    }
+
+    private static List<Source> fisherSources() {
+        List<Source> l = new ArrayList<>();
+        l.add(new Source(Material.COD, null, "10"));
+        l.add(new Source(Material.STICK, null, "5"));
+        l.add(new Source(Material.SALMON, null, "12"));
+        l.add(new Source(Material.PUFFERFISH, null, "15"));
+        l.add(new Source(Material.TROPICAL_FISH, null, "15"));
+        l.add(new Source(Material.NAME_TAG, null, "40"));
+        l.add(new Source(Material.ORANGE_DYE, "§6Редкая находка", fmt(FISH_RARE) + " §8(редкий дроп)"));
+        l.add(new Source(Material.PURPLE_DYE, "§5Эпическая находка", fmt(FISH_EPIC) + " §8(эпический дроп)"));
+        return l;
+    }
+
+    // ---------------- общие ----------------
+    private static List<Source> cacheArcher;
+
+    public static List<Source> sources(SkillType t) {
+        switch (t) {
+            case MINER: return MINER_SOURCES;
+            case FARMER: return farmerSources();
+            case ARCHER:
+                if (cacheArcher == null) cacheArcher = archerSources();
+                return cacheArcher;
+            case ALCHEMIST: return alchemistSources();
+            case FISHER: return fisherSources();
+            default:
+                List<Source> out = new ArrayList<>();
+                out.add(new Source(Material.ENCHANTING_TABLE, "§fЗачарование предмета",
+                        "3 за каждый уровень стоимости + число чар"));
+                return out;
+        }
     }
 
     public static String fmt(double d) {
@@ -56,52 +263,5 @@ public final class XpTable {
         return s;
     }
 
-    public static List<Source> sources(SkillType t) {
-        List<Source> out = new ArrayList<>();
-        switch (t) {
-            case MINER -> {
-                if (minerCache == null) minerCache = buildMiner();
-                return minerCache;
-            }
-            case FARMER -> {
-                out.add(new Source(Material.WHEAT, "Пшеница (выросшая)", "3"));
-                out.add(new Source(Material.CARROT, "Морковь (выросшая)", "3"));
-                out.add(new Source(Material.POTATO, "Картофель (выросший)", "3"));
-                out.add(new Source(Material.BEETROOT, "Свёкла (выросшая)", "3"));
-                out.add(new Source(Material.NETHER_WART, "Адский нарост (выросший)", "4"));
-                out.add(new Source(Material.MELON, "Арбуз", "2"));
-                out.add(new Source(Material.PUMPKIN, "Тыква", "2"));
-            }
-            case ARCHER -> out.add(new Source(Material.ARROW, "Попадание стрелой по цели",
-                    "2 + урон (до +10)"));
-            case ALCHEMIST -> out.add(new Source(Material.BREWING_STAND, "Каждое сваренное зелье",
-                    fmt(ALCHEMIST_PER_POTION)));
-            case ENCHANTER -> out.add(new Source(Material.ENCHANTING_TABLE, "Зачарование предмета",
-                    "3 за каждый уровень стоимости + число чар"));
-            case FISHER -> {
-                out.add(new Source(Material.COD, "Рыба", fmt(FISH)));
-                out.add(new Source(Material.SALMON, "Лосось", fmt(FISH)));
-                out.add(new Source(Material.PUFFERFISH, "Иглобрюх", fmt(FISH)));
-                out.add(new Source(Material.TROPICAL_FISH, "Тропическая рыба", fmt(FISH)));
-                out.add(new Source(Material.NAME_TAG, "Сокровища и хлам", fmt(FISH_OTHER)));
-            }
-        }
-        return out;
-    }
-
-    private static List<Source> buildMiner() {
-        List<Material> mats = new ArrayList<>();
-        for (Material m : Material.values()) {
-            if (m.name().startsWith("LEGACY_")) continue;
-            if (!m.isItem() || !m.isBlock() || m.isAir()) continue;
-            if (!Tag.MINEABLE_PICKAXE.isTagged(m)) continue;
-            if (minerXp(m) <= 0) continue;
-            mats.add(m);
-        }
-        mats.sort(Comparator.<Material>comparingDouble(XpTable::minerXp).reversed()
-                .thenComparing(Material::name));
-        List<Source> out = new ArrayList<>();
-        for (Material m : mats) out.add(new Source(m, null, fmt(minerXp(m))));
-        return out;
-    }
+    private XpTable() {}
 }

@@ -3,7 +3,7 @@ package dev.skills;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.Tag;
+import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.enchantments.Enchantment;
@@ -18,10 +18,12 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.inventory.BrewEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerFishEvent;
+import org.bukkit.event.player.PlayerHarvestBlockEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.BrewerInventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.*;
 
@@ -42,7 +44,7 @@ public class SkillListener implements Listener {
     private final Map<String, UUID> brewers = new HashMap<>();
 
     // индексы способностей шахтёра в SkillType.MINER
-    private static final int M_LUCKY = 0, M_XP = 1, M_CRUSHER = 2, M_TERMINATOR = 3, M_ARMOR = 4;
+    private static final int M_XP = 1, M_CRUSHER = 2, M_TERMINATOR = 3, M_ARMOR = 4;
 
     public SkillListener(SkillsPlugin plugin) {
         this.plugin = plugin;
@@ -64,7 +66,9 @@ public class SkillListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
         Material m = e.getBlockPlaced().getType();
-        if (XpTable.farmerXp(m) > 0 || Tag.MINEABLE_PICKAXE.isTagged(m)) {
+        // культуры не отслеживаем: их сажают специально и ждут роста
+        boolean farm = XpTable.farmerXp(m) > 0 && !XpTable.isCrop(m);
+        if (farm || XpTable.minerXp(m) > 0) {
             placed.add(key(e.getBlockPlaced().getLocation()));
         }
     }
@@ -82,25 +86,35 @@ public class SkillListener implements Listener {
         // Фермер
         double farmXp = XpTable.farmerXp(m);
         if (farmXp > 0) {
-            boolean ready = true;
-            if (b.getBlockData() instanceof Ageable a) ready = a.getAge() >= a.getMaximumAge();
-            if (ready && !wasPlaced) {
+            boolean ok;
+            if (XpTable.isCrop(m)) {
+                ok = true;
+                if (b.getBlockData() instanceof Ageable a) ok = a.getAge() >= a.getMaximumAge();
+            } else {
+                ok = !wasPlaced;
+            }
+            if (ok) {
                 plugin.addXp(p, SkillType.FARMER, farmXp);
                 if (plugin.roll(p, SkillType.FARMER)) dropAgain(b, tool, p);
             }
             return;
         }
 
-        // Шахтёр: любые блоки, добываемые киркой
-        if (isPickaxe(tool) && Tag.MINEABLE_PICKAXE.isTagged(m) && !wasPlaced) {
-            double xp = XpTable.minerXp(m);
-            if (xp > 0) {
-                xp *= 1.0 + plugin.abilityValue(p, SkillType.MINER, M_XP) / 100.0;
-                plugin.addXp(p, SkillType.MINER, xp);
-            }
+        // Шахтёр: блоки из списка "XP источники"
+        double mineXp = XpTable.minerXp(m);
+        if (mineXp > 0 && isPickaxe(tool) && !wasPlaced) {
+            mineXp *= 1.0 + plugin.abilityValue(p, SkillType.MINER, M_XP) / 100.0;
+            plugin.addXp(p, SkillType.MINER, mineXp);
             boolean silk = tool.containsEnchantment(Enchantment.SILK_TOUCH);
             if (isOre(m) && !silk && plugin.roll(p, SkillType.MINER)) dropAgain(b, tool, p);
         }
+    }
+
+    /** Ягоды собираются правым кликом - это отдельное событие. */
+    @EventHandler(ignoreCancelled = true)
+    public void onHarvest(PlayerHarvestBlockEvent e) {
+        double xp = XpTable.harvestXp(e.getHarvestedBlock().getType());
+        if (xp > 0) plugin.addXp(e.getPlayer(), SkillType.FARMER, xp);
     }
 
     private static void dropAgain(Block b, ItemStack tool, Player p) {
@@ -114,12 +128,12 @@ public class SkillListener implements Listener {
     public void onDamage(EntityDamageByEntityEvent e) {
         if (!(e.getEntity() instanceof LivingEntity target) || target instanceof ArmorStand) return;
 
-        // стрелы
+        // стрелы: опыт зависит от сложности цели
         if (e.getDamager() instanceof AbstractArrow arrow && !(arrow instanceof Trident)) {
             if (!(arrow.getShooter() instanceof Player p) || target.equals(p)) return;
             double pct = plugin.bonus(p, SkillType.ARCHER);
             if (pct > 0) e.setDamage(e.getDamage() * (1.0 + pct / 100.0));
-            plugin.addXp(p, SkillType.ARCHER, XpTable.ARCHER_BASE + Math.min(10, e.getFinalDamage()));
+            plugin.addXp(p, SkillType.ARCHER, XpTable.hitXp(target));
             return;
         }
 
@@ -169,16 +183,16 @@ public class SkillListener implements Listener {
         if (p == null) return;
 
         ItemStack sample = null;
-        int count = 0;
+        double xp = 0;
         for (ItemStack it : e.getResults()) {
             if (it != null && it.getType() != Material.AIR) {
-                count++;
+                xp += XpTable.POTION_XP[XpTable.potionCategory(it)];
                 if (sample == null) sample = it.clone();
             }
         }
-        if (count == 0) return;
-        plugin.addXp(p, SkillType.ALCHEMIST, XpTable.ALCHEMIST_PER_POTION * count);
-        if (sample != null && plugin.roll(p, SkillType.ALCHEMIST)) {
+        if (sample == null) return;
+        plugin.addXp(p, SkillType.ALCHEMIST, xp);
+        if (plugin.roll(p, SkillType.ALCHEMIST)) {
             ItemStack extra = sample;
             org.bukkit.Bukkit.getScheduler().runTask(plugin, () ->
                     p.getInventory().addItem(extra).values()
@@ -204,13 +218,34 @@ public class SkillListener implements Listener {
         if (!(e.getCaught() instanceof Item item)) return;
         Player p = e.getPlayer();
         ItemStack stack = item.getItemStack();
-        Material m = stack.getType();
-        boolean fish = m == Material.COD || m == Material.SALMON
-                || m == Material.PUFFERFISH || m == Material.TROPICAL_FISH;
-        plugin.addXp(p, SkillType.FISHER, fish ? XpTable.FISH : XpTable.FISH_OTHER);
+
+        plugin.addXp(p, SkillType.FISHER, XpTable.fishXp(stack.getType()));
         if (plugin.roll(p, SkillType.FISHER)) {
             p.getWorld().dropItem(p.getLocation(), stack.clone());
         }
+
+        // редкий и эпический дроп
+        double r = Math.random() * 100.0;
+        if (r < XpTable.EPIC_CHANCE) {
+            findReward(p, Material.PURPLE_DYE, "§5Эпическая находка", "§7Эпический улов", XpTable.FISH_EPIC,
+                    "§5эпическую находку");
+        } else if (r < XpTable.EPIC_CHANCE + XpTable.RARE_CHANCE) {
+            findReward(p, Material.ORANGE_DYE, "§6Редкая находка", "§7Редкий улов", XpTable.FISH_RARE,
+                    "§6редкую находку");
+        }
+    }
+
+    private void findReward(Player p, Material m, String name, String lore, double xp, String text) {
+        ItemStack it = new ItemStack(m);
+        ItemMeta meta = it.getItemMeta();
+        meta.setDisplayName("§r" + name);
+        meta.setLore(List.of("§r" + lore));
+        it.setItemMeta(meta);
+        p.getInventory().addItem(it).values()
+                .forEach(rest -> p.getWorld().dropItemNaturally(p.getLocation(), rest));
+        p.sendMessage("§6[Рыбак] §fВы выловили " + text + "§f!");
+        p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.4f);
+        plugin.addXp(p, SkillType.FISHER, xp);
     }
 
     @EventHandler

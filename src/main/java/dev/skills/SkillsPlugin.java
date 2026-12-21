@@ -84,10 +84,12 @@ public class SkillsPlugin extends JavaPlugin {
         if (lvl >= max) return;
         double xp = ps.getXp(t) + amount;
         boolean up = false;
+        List<Integer> gained = new ArrayList<>();
         while (lvl < max && xp >= xpForNext(lvl)) {
             xp -= xpForNext(lvl);
             lvl++;
             up = true;
+            gained.add(lvl);
         }
         if (lvl >= max) xp = 0;
         ps.setLevel(t, lvl);
@@ -104,6 +106,7 @@ public class SkillsPlugin extends JavaPlugin {
                     }
                 }
             }
+            for (int g : gained) Rewards.give(p, t, g);
             if (getConfig().getBoolean("level-up-sound", true)) {
                 p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 1f);
             }

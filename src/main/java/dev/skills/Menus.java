@@ -1,6 +1,7 @@
 package dev.skills;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
@@ -13,10 +14,12 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -137,9 +140,11 @@ public class Menus implements Listener {
         return String.format(Locale.US, "%.2f", frac * 100.0);
     }
 
-    /** Предметы появляются по одному (или пачками) с лёгким звуком. */
+    /** Предметы появляются рядами сверху вниз: каждые period тиков - следующий ряд. */
     private static void animate(SkillsPlugin plugin, Player p, Inventory inv, List<Integer> slots,
-                                Map<Integer, ItemStack> items, long period, int perTick) {
+                                Map<Integer, ItemStack> items, long period) {
+        List<Integer> order = new ArrayList<>(slots);
+        Collections.sort(order);
         new BukkitRunnable() {
             int i = 0;
 
@@ -149,14 +154,15 @@ public class Menus implements Listener {
                     cancel();
                     return;
                 }
-                for (int k = 0; k < perTick && i < slots.size(); k++) {
-                    int s = slots.get(i++);
+                int row = order.get(i) / 9;
+                while (i < order.size() && order.get(i) / 9 == row) {
+                    int s = order.get(i++);
                     inv.setItem(s, items.get(s));
                 }
-                p.playSound(p.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.35f, 0.8f + Math.min(i, 24) * 0.03f);
-                if (i >= slots.size()) cancel();
+                p.playSound(p.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.3f, 0.9f + row * 0.1f);
+                if (i >= order.size()) cancel();
             }
-        }.runTaskTimer(plugin, 2L, period);
+        }.runTaskTimer(plugin, 1L, period);
     }
 
     // ---------------- главное меню ----------------
@@ -182,7 +188,7 @@ public class Menus implements Listener {
             slots.add(t.getSlot());
             items.put(t.getSlot(), skillIcon(plugin, p, t, true));
         }
-        animate(plugin, p, inv, slots, items, 4L, 1);
+        animate(plugin, p, inv, slots, items, 2L);
     }
 
     private static ItemStack infoHead(Player p) {
@@ -267,7 +273,7 @@ public class Menus implements Listener {
             slots.add(slot);
             items.put(slot, levelPane(t, level, cur));
         }
-        animate(plugin, p, inv, slots, items, 1L, 1);
+        animate(plugin, p, inv, slots, items, 2L);
     }
 
     private static ItemStack levelPane(SkillType t, int level, int cur) {
@@ -291,6 +297,9 @@ public class Menus implements Listener {
             }
         }
         if (!any) lore.add("§8Новых способностей нет");
+        lore.add("");
+        lore.add("§7Награда:");
+        for (String r : Rewards.describe(t, level)) lore.add("§7  • " + r);
         lore.add("");
         lore.add(reached ? "§aРазблокировано" : "§cЗаблокировано");
         String name = color + "Уровень: " + level + (now ? " §7(текущий)" : "");
@@ -344,7 +353,7 @@ public class Menus implements Listener {
         slots.add(A_ACTIVE);
         items.put(A_ACTIVE, item(Material.GRAY_DYE, "§8Активные способности",
                 List.of("§7Появятся позже", "", "§cЗаблокировано")));
-        animate(plugin, p, inv, slots, items, 2L, 1);
+        animate(plugin, p, inv, slots, items, 1L);
     }
 
     // ---------------- меню источников опыта ----------------
@@ -356,13 +365,13 @@ public class Menus implements Listener {
         final int page = Math.max(0, Math.min(pages - 1, requestedPage));
 
         SourcesHolder h = new SourcesHolder(t, page);
-        Inventory inv = Bukkit.createInventory(h, 54, "§a[✦] §2Источники опыта");
+        Inventory inv = Bukkit.createInventory(h, 54, t.title() + " XP источники (" + (page + 1) + "/" + pages + ")");
         h.inv = inv;
         fill(inv, Material.GRAY_STAINED_GLASS_PANE);
         inv.setItem(X_BACK, backButton());
         if (page > 0) inv.setItem(X_PREV, item(Material.ARROW, "§eПредыдущая страница", null));
         if (page < pages - 1) inv.setItem(X_NEXT, item(Material.ARROW, "§eСледующая страница", null));
-        inv.setItem(X_PAGE, item(Material.PAPER, "§7Страница §f" + (page + 1) + "§7/§f" + pages,
+        inv.setItem(X_PAGE, item(Material.HOPPER, "§7Страница §f" + (page + 1) + "§7/§f" + pages,
                 List.of("§7Навык: " + t.title())));
         p.openInventory(inv);
 
@@ -372,11 +381,15 @@ public class Menus implements Listener {
             int idx = page * per + i;
             if (idx >= all.size()) break;
             XpTable.Source s = all.get(idx);
-            String label = s.label() == null ? null : "§f" + s.label();
-            items.put(SOURCE_SLOTS[i], item(s.icon(), label, List.of("§7Опыт: §a" + s.xpText())));
+            ItemStack src = item(s.icon(), s.label(), List.of("§7Опыт: §a" + s.xpText()));
+            if (s.color() != null && src.getItemMeta() instanceof PotionMeta pm) {
+                pm.setColor(Color.fromRGB(s.color()));
+                src.setItemMeta(pm);
+            }
+            items.put(SOURCE_SLOTS[i], src);
             slots.add(SOURCE_SLOTS[i]);
         }
-        animate(plugin, p, inv, slots, items, 1L, 3);
+        animate(plugin, p, inv, slots, items, 1L);
     }
 
     // ---------------- клики ----------------
