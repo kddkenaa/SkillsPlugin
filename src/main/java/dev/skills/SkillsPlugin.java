@@ -44,6 +44,15 @@ public class SkillsPlugin extends JavaPlugin {
         xpBase = getConfig().getDouble("xp.base", 200);
         xpScale = getConfig().getDouble("xp.scale", 72.28);
         xpPower = getConfig().getDouble("xp.power", 1.8);
+        for (SkillType t : SkillType.values()) {
+            double def = switch (t) {
+                case FARMER, FISHER -> 3;
+                case MINER -> 2;
+                case ALCHEMIST -> 10;
+                case ARCHER, ENCHANTER -> 1;
+            };
+            XpTable.setMultiplier(t, getConfig().getDouble("xp.multiplier." + t.name().toLowerCase(), def));
+        }
     }
 
     public int getMaxLevel() { return SkillPath.MAX; }
@@ -79,6 +88,11 @@ public class SkillsPlugin extends JavaPlugin {
         return percent > 0 && Math.random() * 100.0 < percent;
     }
 
+    /** Опыт за игровое действие (с множителем из config.yml). */
+    public void gainXp(Player p, SkillType t, double amount) {
+        addXp(p, t, amount * XpTable.multiplier(t));
+    }
+
     public void addXp(Player p, SkillType t, double amount) {
         if (amount <= 0) return;
         // пассивка "Опытный ..." (вторая способность каждого навыка): +% опыта
@@ -101,17 +115,7 @@ public class SkillsPlugin extends JavaPlugin {
         ps.setXp(t, xp);
 
         if (up) {
-            p.sendMessage("§6§l[Навыки] §fНавык §6" + t.getDisplayName() + " §fповышен до §b"
-                    + Menus.roman(lvl) + " §fуровня!");
-            for (Ability a : t.getAbilities()) {
-                for (int k = 1; k <= a.maxLevel(); k++) {
-                    if (a.unlockAt(k) == lvl) {
-                        p.sendMessage("§7  » §6" + a.name() + " §a"
-                                + (k == 1 ? "разблокирована" : "улучшена до " + Menus.roman(k)));
-                    }
-                }
-            }
-            for (int g : gained) Rewards.give(p, t, g);
+            announce(p, t, gained);
             if (getConfig().getBoolean("level-up-sound", true)) {
                 p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 1f);
             }
@@ -119,6 +123,40 @@ public class SkillsPlugin extends JavaPlugin {
         String bar = "§6" + t.getDisplayName() + " §7+" + XpTable.fmt(amount) + " §8(§f"
                 + XpTable.fmt(xp) + "§8/§f" + (lvl >= max ? "MAX" : String.valueOf(xpForNext(lvl))) + "§8)";
         p.sendActionBar(LegacyComponentSerializer.legacySection().deserialize(bar));
+    }
+
+    /** Сообщение в чат о новом уровне: что открылось, что прокачалось и награда. */
+    private void announce(Player p, SkillType t, List<Integer> gained) {
+        String line = "§8§m                                             ";
+        int to = gained.get(gained.size() - 1);
+        p.sendMessage(line);
+        p.sendMessage("  " + t.title() + " §e§lНОВЫЙ УРОВЕНЬ!  §7"
+                + Menus.roman(gained.get(0) - 1) + " §8➜ §b§l" + Menus.roman(to));
+        for (int g : gained) {
+            p.sendMessage("");
+            p.sendMessage("  §6Уровень " + Menus.roman(g));
+            for (Ability a : t.getAbilities()) {
+                for (int k = 1; k <= a.maxLevel(); k++) {
+                    if (a.unlockAt(k) != g) continue;
+                    String value = Ability.fmt(a.value(k));
+                    if (k == 1) {
+                        p.sendMessage("  §a✚ Новый пассивный навык: §f" + a.name());
+                    } else {
+                        p.sendMessage("  §b⬆ Прокачан пассивный навык: §f" + a.name() + " " + Menus.roman(k));
+                        value = Ability.fmt(a.value(k - 1)) + " ➜ " + value;
+                    }
+                    p.sendMessage("     §7" + a.longText(value));
+                }
+            }
+            Spell sp = t.getSpell();
+            if (sp != null && sp.unlockLevel() == g) {
+                p.sendMessage("  §d§l★ ОТКРЫТА АКТИВНАЯ СПОСОБНОСТЬ: §f" + sp.name());
+                for (String s : sp.lines()) p.sendMessage("     §7" + s);
+                p.sendMessage("     §7Применение: §fShift + F §7(" + sp.hint() + ")");
+            }
+            p.sendMessage("  §e✦ Награда: " + Rewards.give(p, t, g));
+        }
+        p.sendMessage(line);
     }
 
     private void loadData() {
@@ -213,7 +251,7 @@ public class SkillsPlugin extends JavaPlugin {
     public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 2 && args[0].equalsIgnoreCase("cast")) {
-            for (SkillType t : SkillType.values()) out.add(t.name().toLowerCase());
+            for (SkillType t : SkillType.values()) if (t.getSpell() != null) out.add(t.name().toLowerCase());
             return out;
         }
         if (!sender.hasPermission("skills.admin")) {

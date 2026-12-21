@@ -86,14 +86,13 @@ public final class Rewards {
         return out;
     }
 
-    public static void give(Player p, SkillType t, int level) {
+    public static String give(Player p, SkillType t, int level) {
         Tier ti = tier(t, level);
         ItemStack stack = new ItemStack(ti.material(), amount(t, level));
         p.getInventory().addItem(stack).values()
                 .forEach(rest -> p.getWorld().dropItemNaturally(p.getLocation(), rest));
         p.giveExpLevels(expLevels(level));
-        p.sendMessage("§7  » Награда: §f" + amount(t, level) + "x " + ti.ru()
-                + "§7, §b+" + expLevels(level) + " ур. опыта");
         p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.8f, 1f);
+        return "§f" + amount(t, level) + "x " + ti.ru() + "§7, §b+" + expLevels(level) + " ур. опыта";
     }
 }

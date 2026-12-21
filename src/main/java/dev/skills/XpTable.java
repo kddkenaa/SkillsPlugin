@@ -22,6 +22,15 @@ public final class XpTable {
         public Source(Material icon, String label, String xpText) { this(icon, label, xpText, null); }
     }
 
+    /** Множители опыта из config.yml (xp.multiplier.*). */
+    private static final Map<SkillType, Double> MULT = new EnumMap<>(SkillType.class);
+
+    public static void setMultiplier(SkillType t, double v) { MULT.put(t, v); }
+
+    public static double multiplier(SkillType t) { return MULT.getOrDefault(t, 1.0); }
+
+    private static String show(SkillType t, double xp) { return fmt(xp * multiplier(t)); }
+
     // ---------------- ШАХТЁР: блоки в том порядке, как на скриншотах ----------------
     private static final String[][] MINER_LIST = {
             // страница 1: камни, глина, лёд - много и быстро, поэтому мало опыта
@@ -44,7 +53,7 @@ public final class XpTable {
     };
 
     private static final Map<Material, Double> MINER = new EnumMap<>(Material.class);
-    private static final List<Source> MINER_SOURCES = new ArrayList<>();
+    private static final List<Material> MINER_ORDER = new ArrayList<>();
 
     static {
         for (String[] e : MINER_LIST) {
@@ -52,7 +61,7 @@ public final class XpTable {
             if (m == null) continue;
             double xp = Double.parseDouble(e[1]);
             MINER.put(m, xp);
-            MINER_SOURCES.add(new Source(m, null, fmt(xp)));
+            MINER_ORDER.add(m);
         }
     }
 
@@ -91,7 +100,7 @@ public final class XpTable {
     }
 
     private static Source fsrc(Material icon, double xp) {
-        return new Source(icon, null, fmt(xp));
+        return new Source(icon, null, show(SkillType.FARMER, xp));
     }
 
     private static List<Source> farmerSources() {
@@ -152,9 +161,18 @@ public final class XpTable {
         return 2;
     }
 
+    /** Опыт за попадание: враждебные мобы x3, редкие враждебные (сложность 10+) x5. */
+    private static double mobHitXp(EntityType t) {
+        double difficulty = mobXp(t);
+        double xp = difficulty * HIT_FACTOR;
+        Class<?> c = t.getEntityClass();
+        if (c != null && Enemy.class.isAssignableFrom(c)) xp *= difficulty >= 10 ? 5 : 3;
+        return xp;
+    }
+
     public static double hitXp(LivingEntity target) {
         if (target instanceof Player) return PLAYER_HIT_XP;
-        return mobXp(target.getType()) * HIT_FACTOR;
+        return mobHitXp(target.getType());
     }
 
     private static List<Source> archerSources() {
@@ -165,11 +183,11 @@ public final class XpTable {
             if (n.startsWith("LEGACY_") || !n.endsWith("_SPAWN_EGG")) continue;
             String id = n.substring(0, n.length() - "_SPAWN_EGG".length()).toLowerCase(Locale.ROOT);
             EntityType et = Registry.ENTITY_TYPE.get(NamespacedKey.minecraft(id));
-            rows.add(new Row(m, (et == null ? 2 : mobXp(et)) * HIT_FACTOR));
+            rows.add(new Row(m, et == null ? 2 * HIT_FACTOR : mobHitXp(et)));
         }
         rows.sort(Comparator.comparingDouble(Row::xp).thenComparing(r -> r.m().name()));
         List<Source> out = new ArrayList<>();
-        for (Row r : rows) out.add(new Source(r.m(), null, fmt(r.xp())));
+        for (Row r : rows) out.add(new Source(r.m(), null, show(SkillType.ARCHER, r.xp())));
         return out;
     }
 
@@ -203,13 +221,14 @@ public final class XpTable {
         List<Source> l = new ArrayList<>();
         for (int i = 0; i < POTION_NAMES.length; i++) {
             Material icon = i == 4 ? Material.SPLASH_POTION : i == 5 ? Material.LINGERING_POTION : Material.POTION;
-            l.add(new Source(icon, "§f" + POTION_NAMES[i], fmt(POTION_XP[i]), POTION_COLORS[i]));
+            l.add(new Source(icon, "§f" + POTION_NAMES[i], show(SkillType.ALCHEMIST, POTION_XP[i]), POTION_COLORS[i]));
         }
         return l;
     }
 
     // ---------------- ЗАЧАРОВАТЕЛЬ ----------------
-    public static final double ENCHANTER_PER_COST = 0.5;
+    /** Опыт за каждый уровень полученного зачарования. */
+    public static final double ENCHANT_LEVEL_XP = 30;
 
     // ---------------- РЫБАК ----------------
     public static final double FISH_RARE = 2000;
@@ -231,35 +250,38 @@ public final class XpTable {
 
     private static List<Source> fisherSources() {
         List<Source> l = new ArrayList<>();
-        l.add(new Source(Material.COD, null, "10"));
-        l.add(new Source(Material.STICK, null, "5"));
-        l.add(new Source(Material.SALMON, null, "12"));
-        l.add(new Source(Material.PUFFERFISH, null, "15"));
-        l.add(new Source(Material.TROPICAL_FISH, null, "15"));
-        l.add(new Source(Material.NAME_TAG, null, "40"));
+        l.add(new Source(Material.COD, null, show(SkillType.FISHER, 10)));
+        l.add(new Source(Material.STICK, null, show(SkillType.FISHER, 5)));
+        l.add(new Source(Material.SALMON, null, show(SkillType.FISHER, 12)));
+        l.add(new Source(Material.PUFFERFISH, null, show(SkillType.FISHER, 15)));
+        l.add(new Source(Material.TROPICAL_FISH, null, show(SkillType.FISHER, 15)));
+        l.add(new Source(Material.NAME_TAG, null, show(SkillType.FISHER, 40)));
         l.add(new Source(Material.ORANGE_DYE, "§6Редкая находка", fmt(FISH_RARE) + " §8(редкий дроп)"));
         l.add(new Source(Material.PURPLE_DYE, "§5Эпическая находка", fmt(FISH_EPIC) + " §8(эпический дроп)"));
         return l;
     }
 
-    // ---------------- общие ----------------
-    private static List<Source> cacheArcher;
+    // ---------------- ЗАЧАРОВАТЕЛЬ: меню ----------------
+    private static List<Source> enchanterSources() {
+        String xp = show(SkillType.ENCHANTER, ENCHANT_LEVEL_XP) + "/Уровень полученного зачарования";
+        return List.of(
+                new Source(Material.DIAMOND_PICKAXE, "§fЗачаровать инструмент", xp),
+                new Source(Material.DIAMOND_CHESTPLATE, "§fЗачаровать броню", xp),
+                new Source(Material.DIAMOND_SWORD, "§fЗачаровать оружие", xp),
+                new Source(Material.ENCHANTED_BOOK, "§fЗачаровать книгу", xp));
+    }
 
+    // ---------------- общие ----------------
     public static List<Source> sources(SkillType t) {
-        switch (t) {
-            case MINER: return MINER_SOURCES;
-            case FARMER: return farmerSources();
-            case ARCHER:
-                if (cacheArcher == null) cacheArcher = archerSources();
-                return cacheArcher;
-            case ALCHEMIST: return alchemistSources();
-            case FISHER: return fisherSources();
-            default:
-                List<Source> out = new ArrayList<>();
-                out.add(new Source(Material.ENCHANTING_TABLE, "§fЗачарование предмета",
-                        "0.5 за уровень стоимости + 1 за каждое чарование"));
-                return out;
-        }
+        return switch (t) {
+            case MINER -> MINER_ORDER.stream()
+                    .map(m -> new Source(m, null, show(SkillType.MINER, MINER.get(m)))).toList();
+            case FARMER -> farmerSources();
+            case ARCHER -> archerSources();
+            case ALCHEMIST -> alchemistSources();
+            case FISHER -> fisherSources();
+            case ENCHANTER -> enchanterSources();
+        };
     }
 
     public static String fmt(double d) {

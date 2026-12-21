@@ -4,5 +4,13 @@ xp:
   base: 200
   scale: 72.28
   power: 1.8
+  # Во сколько раз умножать опыт за действия
+  multiplier:
+    farmer: 3
+    miner: 2
+    archer: 1
+    alchemist: 10
+    enchanter: 1
+    fisher: 3
 # Звук при повышении уровня
 level-up-sound: true

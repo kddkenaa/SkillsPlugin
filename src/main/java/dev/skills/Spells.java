@@ -1,16 +1,10 @@
 package dev.skills;
 
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
-import org.bukkit.block.Block;
-import org.bukkit.block.data.Ageable;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Arrow;
-import org.bukkit.entity.Enemy;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
@@ -28,7 +22,16 @@ public final class Spells {
 
     private static final Map<UUID, Map<SkillType, Long>> COOLDOWNS = new HashMap<>();
 
+    /** До какого времени у игрока активна «Жатва с посевом». */
+    private static final Map<UUID, Long> REPLANT = new HashMap<>();
+    private static final int REPLANT_SEC = 30;
+
     private Spells() {}
+
+    public static boolean isReplantActive(Player p) {
+        Long until = REPLANT.get(p.getUniqueId());
+        return until != null && until > System.currentTimeMillis();
+    }
 
     /** Какой навык соответствует предмету в руке (null - никакой). */
     public static SkillType skillForItem(ItemStack it) {
@@ -40,8 +43,6 @@ public final class Spells {
         if (m == Material.BOW || m == Material.CROSSBOW) return SkillType.ARCHER;
         if (m == Material.POTION || m == Material.SPLASH_POTION || m == Material.LINGERING_POTION
                 || m == Material.GLASS_BOTTLE || m == Material.BLAZE_POWDER) return SkillType.ALCHEMIST;
-        if (m == Material.ENCHANTED_BOOK || m == Material.BOOK || m == Material.LAPIS_LAZULI
-                || m == Material.ENCHANTING_TABLE) return SkillType.ENCHANTER;
         if (m == Material.FISHING_ROD) return SkillType.FISHER;
         return null;
     }
@@ -56,6 +57,10 @@ public final class Spells {
 
     public static boolean cast(SkillsPlugin plugin, Player p, SkillType t) {
         Spell sp = t.getSpell();
+        if (sp == null) {
+            p.sendMessage("§cУ навыка «" + t.getDisplayName() + "» нет активной способности.");
+            return false;
+        }
         int lvl = plugin.get(p.getUniqueId()).getLevel(t);
         if (lvl < sp.unlockLevel()) {
             p.sendMessage("§cСпелл «" + sp.name() + "» откроется на уровне навыка §f"
@@ -69,10 +74,10 @@ public final class Spells {
         }
         boolean ok = switch (t) {
             case MINER -> miner(p);
-            case FARMER -> farmer(p);
+            case FARMER -> farmer(plugin, p);
             case ARCHER -> archer(plugin, p);
             case ALCHEMIST -> alchemist(p);
-            case ENCHANTER -> enchanter(p);
+            case ENCHANTER -> false;
             case FISHER -> fisher(p);
         };
         if (!ok) return false;
@@ -89,29 +94,13 @@ public final class Spells {
         return true;
     }
 
-    private static boolean farmer(Player p) {
-        int r = 6, grown = 0;
-        Block c = p.getLocation().getBlock();
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dz = -r; dz <= r; dz++) {
-                for (int dy = -2; dy <= 2; dy++) {
-                    Block b = c.getRelative(dx, dy, dz);
-                    if (!XpTable.isCrop(b.getType())) continue;
-                    if (b.getBlockData() instanceof Ageable a && a.getAge() < a.getMaximumAge()) {
-                        a.setAge(Math.min(a.getMaximumAge(), a.getAge() + 3));
-                        b.setBlockData(a);
-                        b.getWorld().spawnParticle(Particle.HAPPY_VILLAGER,
-                                b.getLocation().add(0.5, 0.5, 0.5), 4, 0.3, 0.3, 0.3, 0);
-                        grown++;
-                    }
-                }
-            }
-        }
-        if (grown == 0) {
-            p.sendMessage("§7Рядом нет растущих культур.");
-            return false;
-        }
+    private static boolean farmer(SkillsPlugin plugin, Player p) {
+        REPLANT.put(p.getUniqueId(), System.currentTimeMillis() + REPLANT_SEC * 1000L);
         p.playSound(p.getLocation(), Sound.ITEM_BONE_MEAL_USE, 1f, 1f);
+        p.sendMessage("§a❀ Держите мотыгу в руке: " + REPLANT_SEC + " секунд культуры сажаются сами.");
+        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (p.isOnline()) p.sendMessage("§7❀ «Жатва с посевом» закончилась.");
+        }, REPLANT_SEC * 20L);
         return true;
     }
 
@@ -147,23 +136,6 @@ public final class Spells {
         p.setAbsorptionAmount(Math.min(20.0, p.getAbsorptionAmount() + 8.0));
         p.playSound(p.getLocation(), Sound.ENTITY_WITCH_DRINK, 1f, 1.2f);
         p.getWorld().spawnParticle(Particle.CRIT, p.getLocation().add(0, 1, 0), 30, 0.4, 0.6, 0.4, 0.1);
-        return true;
-    }
-
-    private static boolean enchanter(Player p) {
-        Location loc = p.getLocation();
-        for (Entity en : p.getNearbyEntities(6, 3, 6)) {
-            if (en instanceof LivingEntity le && !(le instanceof Player) && le instanceof Enemy) {
-                le.damage(8.0, p);
-                Vector push = le.getLocation().toVector().subtract(loc.toVector());
-                if (push.lengthSquared() > 0.0001) {
-                    push.normalize().multiply(1.2).setY(0.4);
-                    le.setVelocity(push);
-                }
-            }
-        }
-        p.getWorld().spawnParticle(Particle.ENCHANT, loc.add(0, 1, 0), 120, 3, 1, 3, 0.5);
-        p.playSound(p.getLocation(), Sound.BLOCK_ENCHANTMENT_TABLE_USE, 1f, 1f);
         return true;
     }
 

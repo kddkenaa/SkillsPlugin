@@ -128,7 +128,7 @@ public class SkillListener implements Listener {
                 ok = !wasPlaced;
             }
             if (ok) {
-                plugin.addXp(p, SkillType.FARMER, farmXp);
+                plugin.gainXp(p, SkillType.FARMER, farmXp);
                 if (plugin.roll(p, SkillType.FARMER)) dropAgain(b, tool, p);
                 if (crop && SkillsPlugin.chance(val(p, SkillType.FARMER, F_SEEDS))) {
                     Material seed = seedFor(m);
@@ -144,10 +144,46 @@ public class SkillListener implements Listener {
         // Шахтёр: блоки из списка "XP источники"
         double mineXp = XpTable.minerXp(m);
         if (mineXp > 0 && isPickaxe(tool) && !wasPlaced) {
-            plugin.addXp(p, SkillType.MINER, mineXp);
+            plugin.gainXp(p, SkillType.MINER, mineXp);
             boolean silk = tool.containsEnchantment(Enchantment.SILK_TOUCH);
             if (isOre(m) && !silk && plugin.roll(p, SkillType.MINER)) dropAgain(b, tool, p);
         }
+    }
+
+    // ---------- Фермер: «Жатва с посевом» ----------
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onReplant(BlockBreakEvent e) {
+        Player p = e.getPlayer();
+        if (p.getGameMode() != GameMode.SURVIVAL || !Spells.isReplantActive(p)) return;
+        ItemStack tool = p.getInventory().getItemInMainHand();
+        if (!tool.getType().name().endsWith("_HOE")) return;
+        Block b = e.getBlock();
+        Material m = b.getType();
+        if (!XpTable.isCrop(m) || !(b.getBlockData() instanceof Ageable age)
+                || age.getAge() < age.getMaximumAge()) return;
+
+        Material seed = seedFor(m);
+        List<ItemStack> drops = new ArrayList<>(b.getDrops(tool, p));
+        // одно семя на посадку берём из урожая, а если его там нет - из инвентаря
+        boolean paid = false;
+        for (ItemStack d : drops) {
+            if (d.getType() == seed && d.getAmount() > 0) {
+                d.setAmount(d.getAmount() - 1);
+                paid = true;
+                break;
+            }
+        }
+        if (!paid) paid = p.getInventory().removeItem(new ItemStack(seed, 1)).isEmpty();
+        if (!paid) return;
+
+        e.setDropItems(false);
+        for (ItemStack d : drops) {
+            if (d.getAmount() > 0) b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), d);
+        }
+        age.setAge(0);
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (b.getType() == Material.AIR) b.setBlockData(age);
+        });
     }
 
     private static Material seedFor(Material crop) {
@@ -166,7 +202,7 @@ public class SkillListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onHarvest(PlayerHarvestBlockEvent e) {
         double xp = XpTable.harvestXp(e.getHarvestedBlock().getType());
-        if (xp > 0) plugin.addXp(e.getPlayer(), SkillType.FARMER, xp);
+        if (xp > 0) plugin.gainXp(e.getPlayer(), SkillType.FARMER, xp);
     }
 
     private static void dropAgain(Block b, ItemStack tool, Player p) {
@@ -205,7 +241,7 @@ public class SkillListener implements Listener {
             }
             if (pct > 0) e.setDamage(e.getDamage() * (1.0 + pct / 100.0));
             if (SkillsPlugin.chance(val(p, SkillType.ARCHER, A_HEAL))) heal(p, 2.0);
-            plugin.addXp(p, SkillType.ARCHER, XpTable.hitXp(target));
+            plugin.gainXp(p, SkillType.ARCHER, XpTable.hitXp(target));
             return;
         }
 
@@ -322,7 +358,7 @@ public class SkillListener implements Listener {
             }
         }
         if (sample == null) return;
-        plugin.addXp(p, SkillType.ALCHEMIST, xp);
+        plugin.gainXp(p, SkillType.ALCHEMIST, xp);
         if (plugin.roll(p, SkillType.ALCHEMIST)) {
             ItemStack extra = sample;
             Bukkit.getScheduler().runTask(plugin, () -> give(p, extra));
@@ -334,11 +370,13 @@ public class SkillListener implements Listener {
     public void onEnchant(EnchantItemEvent e) {
         Player p = e.getEnchanter();
         int cost = e.getExpLevelCost();
-        plugin.addXp(p, SkillType.ENCHANTER, cost * XpTable.ENCHANTER_PER_COST + e.getEnchantsToAdd().size());
         if (plugin.roll(p, SkillType.ENCHANTER)) {
             Bukkit.getScheduler().runTask(plugin, () -> p.giveExpLevels(cost));
         }
         if (SkillsPlugin.chance(val(p, SkillType.ENCHANTER, E_EXTRA))) addExtraEnchant(e);
+        int levels = 0;
+        for (int l : e.getEnchantsToAdd().values()) levels += l;
+        plugin.gainXp(p, SkillType.ENCHANTER, levels * XpTable.ENCHANT_LEVEL_XP);
     }
 
     private static void addExtraEnchant(EnchantItemEvent e) {
@@ -384,7 +422,7 @@ public class SkillListener implements Listener {
         if (!(e.getCaught() instanceof Item item)) return;
         ItemStack stack = item.getItemStack();
 
-        plugin.addXp(p, SkillType.FISHER, XpTable.fishXp(stack.getType()));
+        plugin.gainXp(p, SkillType.FISHER, XpTable.fishXp(stack.getType()));
         if (plugin.roll(p, SkillType.FISHER)) {
             p.getWorld().dropItem(p.getLocation(), stack.clone());
         }

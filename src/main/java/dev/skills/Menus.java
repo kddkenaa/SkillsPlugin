@@ -293,6 +293,11 @@ public class Menus implements Listener {
                 }
             }
         }
+        Spell sp = t.getSpell();
+        if (sp != null && sp.unlockLevel() == level) {
+            any = true;
+            lore.add("§d★ Активная способность: §f" + sp.name());
+        }
         if (!any) lore.add("§8Новых способностей нет");
         lore.add("");
         lore.add("§7Награда:");
@@ -347,8 +352,10 @@ public class Menus implements Listener {
             slots.add(start + i);
             items.put(start + i, it);
         }
-        slots.add(A_ACTIVE);
-        items.put(A_ACTIVE, spellItem(plugin, p, t));
+        if (t.getSpell() != null) {
+            slots.add(A_ACTIVE);
+            items.put(A_ACTIVE, spellItem(plugin, p, t));
+        }
         animate(plugin, p, inv, slots, items, 2L, 1);
     }
 
