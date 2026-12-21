@@ -140,11 +140,9 @@ public class Menus implements Listener {
         return String.format(Locale.US, "%.2f", frac * 100.0);
     }
 
-    /** Предметы появляются рядами сверху вниз: каждые period тиков - следующий ряд. */
+    /** Предметы появляются по одному (или пачками) с лёгким звуком. */
     private static void animate(SkillsPlugin plugin, Player p, Inventory inv, List<Integer> slots,
-                                Map<Integer, ItemStack> items, long period) {
-        List<Integer> order = new ArrayList<>(slots);
-        Collections.sort(order);
+                                Map<Integer, ItemStack> items, long period, int perTick) {
         new BukkitRunnable() {
             int i = 0;
 
@@ -154,15 +152,14 @@ public class Menus implements Listener {
                     cancel();
                     return;
                 }
-                int row = order.get(i) / 9;
-                while (i < order.size() && order.get(i) / 9 == row) {
-                    int s = order.get(i++);
+                for (int k = 0; k < perTick && i < slots.size(); k++) {
+                    int s = slots.get(i++);
                     inv.setItem(s, items.get(s));
                 }
-                p.playSound(p.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.3f, 0.9f + row * 0.1f);
-                if (i >= order.size()) cancel();
+                p.playSound(p.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.35f, 0.8f + Math.min(i, 24) * 0.03f);
+                if (i >= slots.size()) cancel();
             }
-        }.runTaskTimer(plugin, 1L, period);
+        }.runTaskTimer(plugin, 2L, period);
     }
 
     // ---------------- главное меню ----------------
@@ -188,7 +185,7 @@ public class Menus implements Listener {
             slots.add(t.getSlot());
             items.put(t.getSlot(), skillIcon(plugin, p, t, true));
         }
-        animate(plugin, p, inv, slots, items, 2L);
+        animate(plugin, p, inv, slots, items, 4L, 1);
     }
 
     private static ItemStack infoHead(Player p) {
@@ -273,7 +270,7 @@ public class Menus implements Listener {
             slots.add(slot);
             items.put(slot, levelPane(t, level, cur));
         }
-        animate(plugin, p, inv, slots, items, 2L);
+        animate(plugin, p, inv, slots, items, 1L, 1);
     }
 
     private static ItemStack levelPane(SkillType t, int level, int cur) {
@@ -351,9 +348,32 @@ public class Menus implements Listener {
             items.put(start + i, it);
         }
         slots.add(A_ACTIVE);
-        items.put(A_ACTIVE, item(Material.GRAY_DYE, "§8Активные способности",
-                List.of("§7Появятся позже", "", "§cЗаблокировано")));
-        animate(plugin, p, inv, slots, items, 1L);
+        items.put(A_ACTIVE, spellItem(plugin, p, t));
+        animate(plugin, p, inv, slots, items, 2L, 1);
+    }
+
+    private static ItemStack spellItem(SkillsPlugin plugin, Player p, SkillType t) {
+        Spell sp = t.getSpell();
+        int lvl = plugin.get(p.getUniqueId()).getLevel(t);
+        boolean open = lvl >= sp.unlockLevel();
+        List<String> lore = new ArrayList<>();
+        lore.add("§7Тип: §dАктивная способность");
+        lore.add("");
+        for (String l : sp.lines()) lore.add("§7" + l);
+        lore.add("");
+        lore.add("§7Перезарядка: §f" + sp.cooldownSec() + " с");
+        lore.add("§7Применение: §fShift + F §7(" + sp.hint() + ")");
+        lore.add("§7Или команда: §f/skills cast " + t.name().toLowerCase());
+        lore.add("");
+        if (open) {
+            long left = Spells.remainingSec(p, t);
+            lore.add(left > 0 ? "§eПерезарядка: §f" + left + " с" : "§aДоступно");
+        } else {
+            lore.add("§7Откроется на уровне навыка §f" + roman(sp.unlockLevel()));
+            lore.add("§cЗаблокировано");
+        }
+        return item(open ? Material.NETHER_STAR : Material.GRAY_DYE,
+                (open ? "§d§l" : "§8") + sp.name(), lore);
     }
 
     // ---------------- меню источников опыта ----------------
@@ -389,7 +409,7 @@ public class Menus implements Listener {
             items.put(SOURCE_SLOTS[i], src);
             slots.add(SOURCE_SLOTS[i]);
         }
-        animate(plugin, p, inv, slots, items, 1L);
+        animate(plugin, p, inv, slots, items, 1L, 3);
     }
 
     // ---------------- клики ----------------

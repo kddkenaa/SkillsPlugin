@@ -24,23 +24,23 @@ public final class XpTable {
 
     // ---------------- ШАХТЁР: блоки в том порядке, как на скриншотах ----------------
     private static final String[][] MINER_LIST = {
-            // страница 1
-            {"NETHERRACK", "0.5"}, {"ANDESITE", "1"}, {"DIORITE", "1"}, {"SANDSTONE", "1"},
-            {"COBBLESTONE", "1"}, {"STONE", "1.25"}, {"GRANITE", "1"},
-            {"ICE", "1.5"}, {"BLACKSTONE", "1.5"}, {"DEEPSLATE", "2"}, {"COBBLED_DEEPSLATE", "2"},
-            {"LIGHT_GRAY_TERRACOTTA", "2.5"}, {"BROWN_TERRACOTTA", "2.5"}, {"TERRACOTTA", "2.5"},
-            {"RED_TERRACOTTA", "2.5"}, {"TUFF", "2"}, {"WHITE_TERRACOTTA", "2.5"}, {"END_STONE", "3"},
-            {"YELLOW_TERRACOTTA", "2.5"}, {"ORANGE_TERRACOTTA", "2.5"}, {"MAGMA_BLOCK", "4"},
-            {"CALCITE", "2.5"}, {"PACKED_ICE", "3"}, {"SMOOTH_BASALT", "3"}, {"COAL_ORE", "10"},
-            {"DEEPSLATE_COAL_ORE", "12"}, {"BLUE_ICE", "5"}, {"NETHER_QUARTZ_ORE", "15"},
-            // страница 2
-            {"IRON_ORE", "20"}, {"DEEPSLATE_IRON_ORE", "25"}, {"RAW_IRON_BLOCK", "30"}, {"COPPER_ORE", "10"},
-            {"AMETHYST_BLOCK", "15"}, {"DEEPSLATE_COPPER_ORE", "12"}, {"REDSTONE_ORE", "15"},
-            {"AMETHYST_CLUSTER", "8"}, {"DEEPSLATE_REDSTONE_ORE", "18"}, {"NETHER_GOLD_ORE", "20"},
-            {"OBSIDIAN", "25"}, {"GOLD_ORE", "30"}, {"DEEPSLATE_GOLD_ORE", "35"}, {"LAPIS_ORE", "20"},
-            {"DEEPSLATE_LAPIS_ORE", "25"}, {"DIAMOND_ORE", "60"}, {"DEEPSLATE_DIAMOND_ORE", "75"},
-            {"EMERALD_ORE", "60"}, {"DEEPSLATE_EMERALD_ORE", "75"}, {"REINFORCED_DEEPSLATE", "100"},
-            {"ANCIENT_DEBRIS", "200"}
+            // страница 1: камни, глина, лёд - много и быстро, поэтому мало опыта
+            {"NETHERRACK", "0.5"}, {"ANDESITE", "1.5"}, {"DIORITE", "1.5"}, {"SANDSTONE", "1"},
+            {"COBBLESTONE", "1"}, {"STONE", "1"}, {"GRANITE", "1.5"},
+            {"ICE", "2"}, {"BLACKSTONE", "2"}, {"DEEPSLATE", "1.5"}, {"COBBLED_DEEPSLATE", "1.5"},
+            {"LIGHT_GRAY_TERRACOTTA", "3"}, {"BROWN_TERRACOTTA", "3"}, {"TERRACOTTA", "3"},
+            {"RED_TERRACOTTA", "3"}, {"TUFF", "1.5"}, {"WHITE_TERRACOTTA", "3"}, {"END_STONE", "4"},
+            {"YELLOW_TERRACOTTA", "3"}, {"ORANGE_TERRACOTTA", "3"}, {"MAGMA_BLOCK", "6"},
+            {"CALCITE", "3"}, {"PACKED_ICE", "4"}, {"SMOOTH_BASALT", "3"}, {"COAL_ORE", "8"},
+            {"DEEPSLATE_COAL_ORE", "10"}, {"BLUE_ICE", "8"}, {"NETHER_QUARTZ_ORE", "8"},
+            // страница 2: руды - чем реже, тем больше опыта
+            {"IRON_ORE", "20"}, {"DEEPSLATE_IRON_ORE", "25"}, {"RAW_IRON_BLOCK", "40"}, {"COPPER_ORE", "8"},
+            {"AMETHYST_BLOCK", "15"}, {"DEEPSLATE_COPPER_ORE", "10"}, {"REDSTONE_ORE", "25"},
+            {"AMETHYST_CLUSTER", "10"}, {"DEEPSLATE_REDSTONE_ORE", "30"}, {"NETHER_GOLD_ORE", "15"},
+            {"OBSIDIAN", "40"}, {"GOLD_ORE", "60"}, {"DEEPSLATE_GOLD_ORE", "70"}, {"LAPIS_ORE", "45"},
+            {"DEEPSLATE_LAPIS_ORE", "55"}, {"DIAMOND_ORE", "200"}, {"DEEPSLATE_DIAMOND_ORE", "250"},
+            {"EMERALD_ORE", "250"}, {"DEEPSLATE_EMERALD_ORE", "300"}, {"REINFORCED_DEEPSLATE", "400"},
+            {"ANCIENT_DEBRIS", "600"}
     };
 
     private static final Map<Material, Double> MINER = new EnumMap<>(Material.class);
@@ -73,11 +73,10 @@ public final class XpTable {
     /** Опыт за ломание блока (для ягод - см. harvestXp). */
     public static double farmerXp(Material m) {
         return switch (m) {
-            case WHEAT, CARROTS, POTATOES, BEETROOTS, COCOA -> 5;
-            case NETHER_WART -> 6;
-            case MELON, PUMPKIN -> 4;
-            case SUGAR_CANE, CACTUS -> 2;
-            case BAMBOO, KELP, KELP_PLANT -> 1;
+            case WHEAT, CARROTS, POTATOES, BEETROOTS, MELON, PUMPKIN -> 3;
+            case NETHER_WART, COCOA -> 4;
+            case SUGAR_CANE, CACTUS -> 1.5;
+            case BAMBOO, KELP, KELP_PLANT -> 0.5;
             case SEA_PICKLE, BROWN_MUSHROOM, RED_MUSHROOM -> 3;
             default -> 0;
         };
@@ -86,35 +85,41 @@ public final class XpTable {
     /** Опыт за сбор ягод (ПКМ по кусту/лозе). */
     public static double harvestXp(Material m) {
         return switch (m) {
-            case SWEET_BERRY_BUSH, CAVE_VINES, CAVE_VINES_PLANT -> 4;
+            case SWEET_BERRY_BUSH, CAVE_VINES, CAVE_VINES_PLANT -> 3;
             default -> 0;
         };
     }
 
+    private static Source fsrc(Material icon, double xp) {
+        return new Source(icon, null, fmt(xp));
+    }
+
     private static List<Source> farmerSources() {
         List<Source> l = new ArrayList<>();
-        l.add(new Source(Material.SUGAR_CANE, null, "2"));
-        l.add(new Source(Material.SEA_PICKLE, null, "3"));
-        l.add(new Source(Material.KELP, null, "1"));
-        l.add(new Source(Material.WHEAT, null, "5"));
-        l.add(new Source(Material.SWEET_BERRIES, null, "4"));
-        l.add(new Source(Material.POTATO, null, "5"));
-        l.add(new Source(Material.CARROT, null, "5"));
-        l.add(new Source(Material.BEETROOT, null, "5"));
-        l.add(new Source(Material.NETHER_WART, null, "6"));
-        l.add(new Source(Material.MELON, null, "4"));
-        l.add(new Source(Material.PUMPKIN, null, "4"));
-        l.add(new Source(Material.COCOA_BEANS, null, "5"));
-        l.add(new Source(Material.BAMBOO, null, "1"));
-        l.add(new Source(Material.GLOW_BERRIES, null, "4"));
-        l.add(new Source(Material.CACTUS, null, "2"));
-        l.add(new Source(Material.BROWN_MUSHROOM, null, "3"));
-        l.add(new Source(Material.RED_MUSHROOM, null, "3"));
+        l.add(fsrc(Material.SUGAR_CANE, farmerXp(Material.SUGAR_CANE)));
+        l.add(fsrc(Material.SEA_PICKLE, farmerXp(Material.SEA_PICKLE)));
+        l.add(fsrc(Material.KELP, farmerXp(Material.KELP)));
+        l.add(fsrc(Material.WHEAT, farmerXp(Material.WHEAT)));
+        l.add(fsrc(Material.SWEET_BERRIES, harvestXp(Material.SWEET_BERRY_BUSH)));
+        l.add(fsrc(Material.POTATO, farmerXp(Material.POTATOES)));
+        l.add(fsrc(Material.CARROT, farmerXp(Material.CARROTS)));
+        l.add(fsrc(Material.BEETROOT, farmerXp(Material.BEETROOTS)));
+        l.add(fsrc(Material.NETHER_WART, farmerXp(Material.NETHER_WART)));
+        l.add(fsrc(Material.MELON, farmerXp(Material.MELON)));
+        l.add(fsrc(Material.PUMPKIN, farmerXp(Material.PUMPKIN)));
+        l.add(fsrc(Material.COCOA_BEANS, farmerXp(Material.COCOA)));
+        l.add(fsrc(Material.BAMBOO, farmerXp(Material.BAMBOO)));
+        l.add(fsrc(Material.GLOW_BERRIES, harvestXp(Material.CAVE_VINES)));
+        l.add(fsrc(Material.CACTUS, farmerXp(Material.CACTUS)));
+        l.add(fsrc(Material.BROWN_MUSHROOM, farmerXp(Material.BROWN_MUSHROOM)));
+        l.add(fsrc(Material.RED_MUSHROOM, farmerXp(Material.RED_MUSHROOM)));
         return l;
     }
 
     // ---------------- ЛУЧНИК: опыт зависит от сложности моба ----------------
-    private static final double PLAYER_HIT_XP = 5;
+    private static final double PLAYER_HIT_XP = 3;
+    /** Опыт за попадание = сложность моба * этот коэффициент. */
+    private static final double HIT_FACTOR = 0.6;
 
     private static final Map<String, Double> MOB = Map.ofEntries(
             Map.entry("bat", 1.0), Map.entry("cod", 1.0), Map.entry("salmon", 1.0),
@@ -149,7 +154,7 @@ public final class XpTable {
 
     public static double hitXp(LivingEntity target) {
         if (target instanceof Player) return PLAYER_HIT_XP;
-        return mobXp(target.getType());
+        return mobXp(target.getType()) * HIT_FACTOR;
     }
 
     private static List<Source> archerSources() {
@@ -160,7 +165,7 @@ public final class XpTable {
             if (n.startsWith("LEGACY_") || !n.endsWith("_SPAWN_EGG")) continue;
             String id = n.substring(0, n.length() - "_SPAWN_EGG".length()).toLowerCase(Locale.ROOT);
             EntityType et = Registry.ENTITY_TYPE.get(NamespacedKey.minecraft(id));
-            rows.add(new Row(m, et == null ? 2 : mobXp(et)));
+            rows.add(new Row(m, (et == null ? 2 : mobXp(et)) * HIT_FACTOR));
         }
         rows.sort(Comparator.comparingDouble(Row::xp).thenComparing(r -> r.m().name()));
         List<Source> out = new ArrayList<>();
@@ -172,7 +177,7 @@ public final class XpTable {
     public static final String[] POTION_NAMES = {
             "Базовое зелье", "Зелье с эффектом", "Улучшенное зелье (II)",
             "Длительное зелье", "Взрывное зелье", "Туманное зелье"};
-    public static final double[] POTION_XP = {5, 10, 15, 15, 20, 30};
+    public static final double[] POTION_XP = {1, 2, 3, 3, 4, 6};
     private static final int[] POTION_COLORS = {
             0x2E4FA0, 0x33EBFF, 0xE8A21E, 0x7FD13F, 0xC9C268, 0x7A3B3B};
 
@@ -204,7 +209,7 @@ public final class XpTable {
     }
 
     // ---------------- ЗАЧАРОВАТЕЛЬ ----------------
-    public static final double ENCHANTER_PER_COST = 3;
+    public static final double ENCHANTER_PER_COST = 0.5;
 
     // ---------------- РЫБАК ----------------
     public static final double FISH_RARE = 2000;
@@ -252,7 +257,7 @@ public final class XpTable {
             default:
                 List<Source> out = new ArrayList<>();
                 out.add(new Source(Material.ENCHANTING_TABLE, "§fЗачарование предмета",
-                        "3 за каждый уровень стоимости + число чар"));
+                        "0.5 за уровень стоимости + 1 за каждое чарование"));
                 return out;
         }
     }

@@ -17,8 +17,9 @@ public class SkillsPlugin extends JavaPlugin {
 
     private final Map<UUID, PlayerSkills> data = new HashMap<>();
     private File dataFile;
-    private int xpBase;
-    private int xpStep;
+    private double xpBase;
+    private double xpScale;
+    private double xpPower;
 
     @Override
     public void onEnable() {
@@ -40,15 +41,17 @@ public class SkillsPlugin extends JavaPlugin {
     }
 
     private void loadSettings() {
-        xpBase = getConfig().getInt("xp.base", 200);
-        xpStep = getConfig().getInt("xp.step", 400);
+        xpBase = getConfig().getDouble("xp.base", 200);
+        xpScale = getConfig().getDouble("xp.scale", 72.28);
+        xpPower = getConfig().getDouble("xp.power", 1.8);
     }
 
     public int getMaxLevel() { return SkillPath.MAX; }
 
     /** Опыта до следующего уровня. */
     public int xpForNext(int level) {
-        return xpBase + level * xpStep;
+        double x = xpBase + xpScale * Math.pow(level + 1, xpPower);
+        return (int) (Math.round(x / 10.0) * 10);
     }
 
     public PlayerSkills get(UUID id) {
@@ -78,6 +81,8 @@ public class SkillsPlugin extends JavaPlugin {
 
     public void addXp(Player p, SkillType t, double amount) {
         if (amount <= 0) return;
+        // пассивка "Опытный ..." (вторая способность каждого навыка): +% опыта
+        amount *= 1.0 + abilityValue(p, t, 1) / 100.0;
         PlayerSkills ps = get(p.getUniqueId());
         int lvl = ps.getLevel(t);
         int max = getMaxLevel();
@@ -158,6 +163,15 @@ public class SkillsPlugin extends JavaPlugin {
             Menus.openMain(this, p);
             return true;
         }
+        if (args[0].equalsIgnoreCase("cast") && args.length == 2 && sender instanceof Player cp) {
+            SkillType st = SkillType.byName(args[1]);
+            if (st == null) {
+                cp.sendMessage("§cНавык не найден.");
+                return true;
+            }
+            Spells.cast(this, cp, st);
+            return true;
+        }
         if (!sender.hasPermission("skills.admin")) {
             sender.sendMessage("§cНет прав.");
             return true;
@@ -198,10 +212,17 @@ public class SkillsPlugin extends JavaPlugin {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command cmd, String alias, String[] args) {
         List<String> out = new ArrayList<>();
-        if (!sender.hasPermission("skills.admin")) return out;
-        if (args.length == 1) out.addAll(List.of("set", "addxp", "reload"));
+        if (args.length == 2 && args[0].equalsIgnoreCase("cast")) {
+            for (SkillType t : SkillType.values()) out.add(t.name().toLowerCase());
+            return out;
+        }
+        if (!sender.hasPermission("skills.admin")) {
+            if (args.length == 1) out.add("cast");
+            return out;
+        }
+        if (args.length == 1) out.addAll(List.of("set", "addxp", "reload", "cast"));
         else if (args.length == 2) Bukkit.getOnlinePlayers().forEach(pl -> out.add(pl.getName()));
-        else if (args.length == 3) for (SkillType t : SkillType.values()) out.add(t.name().toLowerCase());
+        else if (args.length == 3 && !args[0].equalsIgnoreCase("cast")) for (SkillType t : SkillType.values()) out.add(t.name().toLowerCase());
         return out;
     }
 }
