@@ -34,7 +34,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.BrewerInventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -45,7 +45,7 @@ public class SkillListener implements Listener {
     private final SkillsPlugin plugin;
 
     /** Блоки, поставленные игроками (ограниченный по размеру список) - за них нет опыта. */
-    private final Set<String> placed = Collections.newSetFromMap(
+    private static final Set<String> placed = Collections.newSetFromMap(
             new LinkedHashMap<String, Boolean>(16, 0.75f, false) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
@@ -57,8 +57,8 @@ public class SkillListener implements Listener {
     private final Map<String, UUID> brewers = new HashMap<>();
 
     // Индексы пассивок в SkillType (порядок в списке abilities). 0 - главная, 1 - "+% опыта" у всех.
-    private static final int M_CRUSHER = 2, M_TERMINATOR = 3, M_VEIN = 4;
-    private static final int F_FOOD = 2, F_SEEDS = 3, F_FARMLAND = 4;
+    private static final int M_RICH = 2, M_TERMINATOR = 3, M_VEIN = 4;
+    private static final int F_FOOD = 2, F_ORBS = 3, F_GIANT = 4;
     private static final int A_FREE = 2, A_SNIPER = 3, A_HEAL = 4;
     private static final int AL_LONG = 2, AL_ABSORB = 3, AL_FIRE = 4;
     private static final int E_EXP = 2, E_EXTRA = 3, E_MAGIC = 4;
@@ -77,6 +77,10 @@ public class SkillListener implements Listener {
 
     private static String key(Location l) {
         return l.getWorld().getName() + ";" + l.getBlockX() + ";" + l.getBlockY() + ";" + l.getBlockZ();
+    }
+
+    static boolean isPlaced(Block b) {
+        return placed.contains(key(b.getLocation()));
     }
 
     private static boolean isOre(Material m) {
@@ -131,12 +135,15 @@ public class SkillListener implements Listener {
             if (ok) {
                 plugin.gainXp(p, SkillType.FARMER, farmXp);
                 if (plugin.roll(p, SkillType.FARMER)) dropAgain(b, tool, p);
-                if (crop && SkillsPlugin.chance(val(p, SkillType.FARMER, F_SEEDS))) {
-                    Material seed = seedFor(m);
-                    if (seed != null) {
-                        b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5),
-                                new ItemStack(seed, 1 + (int) (Math.random() * 2)));
-                    }
+                if (SkillsPlugin.chance(val(p, SkillType.FARMER, F_ORBS))) {
+                    int orbs = 1 + (int) (Math.random() * 3);
+                    b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ExperienceOrb.class,
+                            o -> o.setExperience(orbs));
+                }
+                if (SkillsPlugin.chance(val(p, SkillType.FARMER, F_GIANT))) {
+                    int extra = 2 + (int) (Math.random() * 3); // всего x3-x5
+                    for (int i = 0; i < extra; i++) dropAgain(b, tool, p);
+                    p.sendMessage("§6[Фермер] §fГигантский урожай! §ax" + (extra + 1));
                 }
             }
             return;
@@ -259,13 +266,15 @@ public class SkillListener implements Listener {
         }
     }
 
-    // ---------- Фермер: не топтать грядки ----------
-    @EventHandler
-    public void onTrample(PlayerInteractEvent e) {
-        if (e.getAction() != Action.PHYSICAL) return;
-        Block b = e.getClickedBlock();
-        if (b == null || b.getType() != Material.FARMLAND) return;
-        if (SkillsPlugin.chance(val(e.getPlayer(), SkillType.FARMER, F_FARMLAND))) e.setCancelled(true);
+    // ---------- Шахтёр: «Богатая порода» ----------
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onOreExp(BlockBreakEvent e) {
+        Player p = e.getPlayer();
+        Block b = e.getBlock();
+        if (!isOre(b.getType()) || e.getExpToDrop() <= 0 || placed.contains(key(b.getLocation()))
+                || !isPickaxe(p.getInventory().getItemInMainHand())) return;
+        double v = val(p, SkillType.MINER, M_RICH);
+        if (v > 0) e.setExpToDrop((int) Math.round(e.getExpToDrop() * (1.0 + v / 100.0)));
     }
 
     // ---------- ЛУЧНИК ----------
@@ -291,12 +300,6 @@ public class SkillListener implements Listener {
             if (SkillsPlugin.chance(val(p, SkillType.ARCHER, A_HEAL))) heal(p, 2.0);
             plugin.gainXp(p, SkillType.ARCHER, XpTable.hitXp(target));
             return;
-        }
-
-        // удар киркой
-        if (e.getDamager() instanceof Player p && isPickaxe(p.getInventory().getItemInMainHand())) {
-            double pct = val(p, SkillType.MINER, M_CRUSHER);
-            if (pct > 0) e.setDamage(e.getDamage() * (1.0 + pct / 100.0));
         }
     }
 
@@ -477,22 +480,19 @@ public class SkillListener implements Listener {
         double epic = XpTable.EPIC_CHANCE * luck;
         double rare = XpTable.RARE_CHANCE * luck;
         if (r < epic) {
-            findReward(p, Material.PURPLE_DYE, "§5Эпическая находка", "§7Эпический улов", XpTable.FISH_EPIC,
-                    "§5эпическую находку");
+            findReward(p, Enchantment.MENDING, 1, "§5эпическую находку§f: книгу «Починка»", XpTable.FISH_EPIC);
         } else if (r < epic + rare) {
-            findReward(p, Material.ORANGE_DYE, "§6Редкая находка", "§7Редкий улов", XpTable.FISH_RARE,
-                    "§6редкую находку");
+            findReward(p, Enchantment.UNBREAKING, 3, "§6редкую находку§f: книгу «Прочность III»", XpTable.FISH_RARE);
         }
     }
 
-    private void findReward(Player p, Material m, String name, String lore, double xp, String text) {
-        ItemStack it = new ItemStack(m);
-        ItemMeta meta = it.getItemMeta();
-        meta.setDisplayName("§r" + name);
-        meta.setLore(List.of("§r" + lore));
-        it.setItemMeta(meta);
-        give(p, it);
-        p.sendMessage("§6[Рыбак] §fВы выловили " + text + "§f!");
+    private void findReward(Player p, Enchantment enchant, int level, String text, double xp) {
+        ItemStack book = new ItemStack(Material.ENCHANTED_BOOK);
+        EnchantmentStorageMeta meta = (EnchantmentStorageMeta) book.getItemMeta();
+        meta.addStoredEnchant(enchant, level, true);
+        book.setItemMeta(meta);
+        give(p, book);
+        p.sendMessage("§6[Рыбак] §fВы выловили " + text + "!");
         p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.7f, 1.4f);
         plugin.addXp(p, SkillType.FISHER, xp);
     }

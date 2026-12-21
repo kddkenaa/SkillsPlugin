@@ -1,10 +1,8 @@
 package dev.skills;
 
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.Block;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.AbstractArrow;
@@ -77,7 +75,7 @@ public final class Spells {
             return false;
         }
         boolean ok = switch (t) {
-            case MINER -> miner(plugin, p);
+            case MINER -> miner(p);
             case FARMER -> farmer(plugin, p);
             case ARCHER -> archer(plugin, p);
             case ALCHEMIST -> alchemist(p);
@@ -91,19 +89,45 @@ public final class Spells {
         return true;
     }
 
-    private static boolean miner(SkillsPlugin plugin, Player p) {
-        p.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, 20 * 20, 4));
-        p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 20 * 20, 0));
-        // одной «Спешки» почти не заметно, поэтому ещё повышаем саму скорость ломания (x2)
-        AttributeInstance speed = p.getAttribute(Attribute.BLOCK_BREAK_SPEED);
-        if (speed != null) {
-            AttributeModifier boost = new AttributeModifier(new NamespacedKey(plugin, "miner_rush"),
-                    1.0, AttributeModifier.Operation.ADD_SCALAR);
-            speed.removeModifier(boost);
-            speed.addTransientModifier(boost);
-            org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, () -> speed.removeModifier(boost), 20L * 20);
+    private static final int BLAST_RADIUS = 6;
+
+    /** Природные породы, которые сносит «Динамит» (руды, сундуки и прочее не трогаем). */
+    private static boolean blastable(Material m) {
+        return switch (m) {
+            case STONE, COBBLESTONE, DEEPSLATE, COBBLED_DEEPSLATE, ANDESITE, DIORITE, GRANITE, TUFF,
+                 CALCITE, SANDSTONE, NETHERRACK, BLACKSTONE, BASALT, SMOOTH_BASALT, END_STONE, MAGMA_BLOCK,
+                 TERRACOTTA, WHITE_TERRACOTTA, ORANGE_TERRACOTTA, YELLOW_TERRACOTTA, BROWN_TERRACOTTA,
+                 RED_TERRACOTTA, LIGHT_GRAY_TERRACOTTA, DIRT, GRAVEL -> true;
+            default -> false;
+        };
+    }
+
+    /** Взрыв без настоящего TNT: ломает только сверху от уровня ног, чтобы игрок не провалился. */
+    private static boolean miner(Player p) {
+        Block c = p.getLocation().getBlock();
+        ItemStack tool = p.getInventory().getItemInMainHand();
+        int r = BLAST_RADIUS, broken = 0;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dy = 0; dy <= r; dy++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (dx * dx + dy * dy + dz * dz > r * r) continue;
+                    Block b = c.getRelative(dx, dy, dz);
+                    if (!blastable(b.getType()) || SkillListener.isPlaced(b)) continue;
+                    // событие нужно, чтобы защита регионов могла запретить, и чтобы начислился опыт
+                    BlockBreakEvent ev = new BlockBreakEvent(b, p);
+                    if (!ev.callEvent()) continue;
+                    if (ev.isDropItems()) b.breakNaturally(tool);
+                    else b.setType(Material.AIR);
+                    broken++;
+                }
+            }
         }
-        p.playSound(p.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1f, 1.4f);
+        if (broken == 0) {
+            p.sendMessage("§7Рядом нечего взрывать.");
+            return false;
+        }
+        p.getWorld().spawnParticle(Particle.EXPLOSION_EMITTER, p.getLocation().add(0, 2, 0), 4, 2, 1, 2, 0);
+        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 1.5f, 0.8f);
         return true;
     }
 
